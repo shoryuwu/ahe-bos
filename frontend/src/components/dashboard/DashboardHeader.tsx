@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +17,8 @@ import {
   Sparkles,
   Award,
   Clock,
+  KeyRound,
+  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -36,12 +38,13 @@ export function DashboardHeader({
   subtitle,
   userName = "Pengguna",
   userRole = "Member",
-  avatarInitials = "U",
+  avatarInitials,
   avatarUrl,
   onToggleSidebar,
   showSidebarToggle = false,
 }: DashboardHeaderProps) {
   const router = useRouter();
+  const notifRef = useRef<HTMLDivElement>(null);
   const [showNotifModal, setShowNotifModal] = useState(false);
   const [notifikasiList, setNotifikasiList] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -50,6 +53,22 @@ export function DashboardHeader({
     userRole === "admin" ? "admin" : userRole === "tutor" ? "tutor" : userRole === "orangtua" ? "ortu" : "sop"
   );
   const [loggingOut, setLoggingOut] = useState(false);
+
+  // Modal Ganti Kata Sandi
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [pwForm, setPwForm] = useState({ password_lama: "", password_baru: "", konfirmasi: "" });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwFeedback, setPwFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const computedInitials = React.useMemo(() => {
+    if (avatarInitials && avatarInitials.trim()) return avatarInitials.trim().slice(0, 2).toUpperCase();
+    const cleaned = String(userName || "P")
+      .replace(/^(Ibu|Bapak|Pak|Bu|Kak)\s+/i, "")
+      .trim();
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return (cleaned[0] || "P").toUpperCase();
+  }, [avatarInitials, userName]);
 
   const fetchNotifikasi = useCallback(async () => {
     try {
@@ -61,6 +80,14 @@ export function DashboardHeader({
           Accept: "application/json",
         },
       });
+      if (res.status === 401 || res.status === 403) {
+        localStorage.removeItem("ahe_token");
+        localStorage.removeItem("ahe_user");
+        document.cookie = "ahe_token=; path=/; max-age=0";
+        document.cookie = "ahe_role=; path=/; max-age=0";
+        router.replace("/login");
+        return;
+      }
       if (!res.ok) return;
       const json = await res.json();
       if (Array.isArray(json.data)) {
@@ -70,13 +97,65 @@ export function DashboardHeader({
     } catch {
       // Ignore network errors
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     fetchNotifikasi();
     const interval = setInterval(fetchNotifikasi, 15000);
     return () => clearInterval(interval);
   }, [fetchNotifikasi]);
+
+  // Tutup dropdown notifikasi otomatis saat klik di luar area
+  useEffect(() => {
+    if (!showNotifModal) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setShowNotifModal(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [showNotifModal]);
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwFeedback(null);
+    if (pwForm.password_baru.length < 6) {
+      setPwFeedback({ type: "error", text: "Kata sandi baru minimal 6 karakter." });
+      return;
+    }
+    if (pwForm.password_baru !== pwForm.konfirmasi) {
+      setPwFeedback({ type: "error", text: "Konfirmasi kata sandi baru tidak cocok." });
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const token = localStorage.getItem("ahe_token");
+      const res = await fetch("/api/auth/password", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          password_lama: pwForm.password_lama,
+          password_baru: pwForm.password_baru,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setPwFeedback({ type: "success", text: "Kata sandi berhasil diperbarui!" });
+        setPwForm({ password_lama: "", password_baru: "", konfirmasi: "" });
+      } else {
+        setPwFeedback({ type: "error", text: json.error || json.message || "Gagal memperbarui kata sandi." });
+      }
+    } catch {
+      setPwFeedback({ type: "error", text: "Terjadi kesalahan jaringan." });
+    } finally {
+      setPwSaving(false);
+    }
+  }
 
   async function handleMarkAsRead(notif: any) {
     try {
@@ -206,7 +285,7 @@ export function DashboardHeader({
         </Button>
 
         {/* Notification Bell */}
-        <div className="relative">
+        <div ref={notifRef} className="relative">
           <Button
             variant="ghost"
             size="icon"
@@ -280,38 +359,21 @@ export function DashboardHeader({
                     </div>
                   ))
                 ) : (
-                  <>
-                    <div className="flex items-start gap-2.5 p-2 rounded-xl bg-purple-50/50 hover:bg-purple-50 transition-colors">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
-                      <div>
-                        <p className="text-xs font-semibold text-slate-900">
-                          Sistem Aktif Berjalan
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Seluruh fitur administrasi AHE siap digunakan.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2.5 p-2 rounded-xl bg-slate-50 hover:bg-slate-100/70 transition-colors">
-                      <Info className="w-4 h-4 text-purple-600 mt-0.5 shrink-0" />
-                      <div>
-                        <p className="text-xs font-semibold text-slate-900">
-                          Metode AHE Terintegrasi
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Pencatatan 6 langkah belajar aktif pada sesi bimbingan.
-                        </p>
-                      </div>
-                    </div>
-                  </>
+                  <div className="py-6 text-center text-xs text-slate-400">
+                    <Bell className="w-6 h-6 mx-auto mb-1.5 opacity-40" />
+                    <p className="font-semibold text-slate-600">Belum ada notifikasi baru</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Pembaruan jadwal, evaluasi, dan informasi penting akan muncul di sini.
+                    </p>
+                  </div>
                 )}
               </div>
             </div>
           )}
         </div>
 
-        {/* User profile & Logout */}
-        <div className="flex items-center gap-3 pl-2 border-l border-border">
+        {/* User profile, Ganti Password & Logout */}
+        <div className="flex items-center gap-2 sm:gap-3 pl-2 border-l border-border">
           <div className="flex flex-col items-end hidden sm:flex">
             <span className="text-xs md:text-sm font-semibold text-foreground">
               {userName}
@@ -329,9 +391,23 @@ export function DashboardHeader({
                 className="object-cover"
               />
             ) : (
-              <span>{avatarInitials || userName.charAt(0).toUpperCase()}</span>
+              <span>{computedInitials}</span>
             )}
           </div>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              setPwFeedback(null);
+              setPwForm({ password_lama: "", password_baru: "", konfirmasi: "" });
+              setShowPasswordModal(true);
+            }}
+            title="Ganti Kata Sandi"
+            className="text-muted-foreground hover:text-purple-700 hover:bg-purple-50 transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-4 h-4" />
+          </Button>
 
           <Button
             variant="ghost"
@@ -517,6 +593,95 @@ export function DashboardHeader({
                 Tutup Panduan
               </Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL GANTI KATA SANDI */}
+      {showPasswordModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Ganti Kata Sandi</h3>
+                  <p className="text-[11px] text-slate-500">Perbarui keamanan akun {userName}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPasswordModal(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pwFeedback && (
+              <div
+                className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
+                  pwFeedback.type === "success"
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-rose-50 text-rose-800 border-rose-200"
+                }`}
+              >
+                {pwFeedback.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{pwFeedback.text}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Kata Sandi Lama *</label>
+                <input
+                  type="password"
+                  required
+                  value={pwForm.password_lama}
+                  onChange={(e) => setPwForm({ ...pwForm, password_lama: e.target.value })}
+                  placeholder="Masukkan kata sandi saat ini"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Kata Sandi Baru (Min. 6 karakter) *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwForm.password_baru}
+                  onChange={(e) => setPwForm({ ...pwForm, password_baru: e.target.value })}
+                  placeholder="Minimal 6 karakter"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Konfirmasi Kata Sandi Baru *</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwForm.konfirmasi}
+                  onChange={(e) => setPwForm({ ...pwForm, konfirmasi: e.target.value })}
+                  placeholder="Ulangi kata sandi baru"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button type="button" size="sm" variant="outline" onClick={() => setShowPasswordModal(false)}>
+                  Tutup
+                </Button>
+                <Button type="submit" size="sm" disabled={pwSaving} className="font-bold">
+                  {pwSaving ? "Menyimpan..." : "Simpan Kata Sandi"}
+                </Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

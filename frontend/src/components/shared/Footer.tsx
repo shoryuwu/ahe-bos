@@ -1,7 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
 import { Phone, Mail, MapPin, Heart } from "lucide-react";
-import { SITE_NAME, CONTACT_INFO, NAV_LINKS } from "@/constants";
+import { CONTACT_INFO, NAV_LINKS } from "@/constants";
+import { usePublicSettings } from "@/hooks/usePublicSettings";
 
 const programLinks = [
   { label: "Pra Membaca", href: "/#program" },
@@ -12,6 +15,7 @@ const programLinks = [
 ];
 
 export function Footer() {
+  const settings = usePublicSettings();
   return (
     <footer className="bg-[var(--ahe-purple-dark)] text-white mt-0">
       <div className="container-custom py-16">
@@ -22,7 +26,7 @@ export function Footer() {
               <div className="w-10 h-10 flex items-center justify-center">
                 <Image src="/logo.png" alt="AHE Logo" width={40} height={40} className="object-contain" />
               </div>
-              <span className="font-bold text-base">{SITE_NAME}</span>
+              <span className="font-bold text-base">{settings.nama_bimbel}</span>
             </div>
             <p className="text-white/70 text-sm leading-relaxed mb-6">
               Lembaga belajar membaca anak usia dini dengan metode menyenangkan, terbukti efektif, dan penuh kasih sayang.
@@ -91,15 +95,15 @@ export function Footer() {
             <ul className="flex flex-col gap-3">
               <li className="flex items-start gap-2.5 text-sm text-white/70">
                 <MapPin className="w-4 h-4 mt-0.5 shrink-0 text-[var(--ahe-orange)]" />
-                <span className="leading-relaxed">{CONTACT_INFO.address}</span>
+                <span className="leading-relaxed">{settings.alamat}</span>
               </li>
               <li className="flex items-center gap-2.5 text-sm text-white/70">
                 <Phone className="w-4 h-4 shrink-0 text-[var(--ahe-orange)]" />
-                <span>{CONTACT_INFO.phone}</span>
+                <span>{settings.phone_display}</span>
               </li>
               <li className="flex items-center gap-2.5 text-sm text-white/70">
                 <Mail className="w-4 h-4 shrink-0 text-[var(--ahe-orange)]" />
-                <span>{CONTACT_INFO.email}</span>
+                <span>{settings.email}</span>
               </li>
             </ul>
           </div>
@@ -108,7 +112,7 @@ export function Footer() {
         {/* Bottom Bar */}
         <div className="border-t border-white/10 mt-12 pt-6 flex flex-col md:flex-row items-center justify-between gap-4">
           <p className="text-white/50 text-sm text-center md:text-left">
-            © {new Date().getFullYear()} {SITE_NAME}. Semua hak dilindungi.
+            © {new Date().getFullYear()} {settings.nama_bimbel}. Semua hak dilindungi.
           </p>
           <p className="text-white/50 text-sm flex items-center gap-1">
             Dibuat dengan <Heart className="w-3.5 h-3.5 text-[var(--ahe-orange)]" /> untuk masa depan anak bangsa

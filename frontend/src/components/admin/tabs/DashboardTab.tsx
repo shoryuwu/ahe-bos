@@ -53,7 +53,7 @@ export function DashboardTab({
   );
   const pendingAssessments = asesmenList.filter((a) => a.status === "menunggu");
   const lowAttendanceStudents = siswaList.filter(
-    (s) => s.status === "aktif" && (s.kehadiran_persen || 100) < 75
+    (s) => s.status === "aktif" && (s.kehadiran_persen ?? 100) < 75
   );
 
   const totalAlerts =
@@ -142,7 +142,7 @@ export function DashboardTab({
               </span>
             </h4>
             <span className="text-[11px] text-muted-foreground font-medium block mt-0.5">
-              Standar: Maks 6 anak/kelas
+              Standar: Maks 2 anak/kelas (1:2)
             </span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -208,7 +208,7 @@ export function DashboardTab({
               <div className="p-3.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800 flex items-center justify-between gap-3">
                 <div>
                   <span className="font-bold text-rose-950 dark:text-rose-200 block">
-                    {fullClasses.length} Rombel Penuh (6/6)
+                    {fullClasses.length} Rombel Penuh (2/2)
                   </span>
                   <span className="text-[11px] text-rose-800 dark:text-rose-300 block truncate max-w-[200px]">
                     {fullClasses.map((c) => c.nama).join(", ")}
@@ -278,7 +278,7 @@ export function DashboardTab({
                 Kapasitas Rombel Kelas Aktif
               </h3>
               <p className="text-xs text-muted-foreground">
-                Pemantauan kuota maksimal 6 siswa per kelompok belajar
+                Pemantauan kuota maksimal 2 siswa (semi-private 1:2) per kelompok belajar
               </p>
             </div>
             <Button

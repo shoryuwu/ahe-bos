@@ -25,6 +25,7 @@ export interface AdminStats {
 export interface PendaftaranItem {
   id: string;
   no_registrasi: string;
+  tipe_pendaftaran?: "reguler" | "trial" | string;
   nama_anak: string;
   tempat_lahir?: string;
   tanggal_lahir?: string;
@@ -33,8 +34,20 @@ export interface PendaftaranItem {
   no_wa?: string;
   program_nama?: string;
   program_diminati?: string;
+  kelas_pilihan_id?: string | null;
+  kelas_pilihan_nama?: string | null;
   preferensi_jadwal?: string | string[];
+  catatan_khusus?: string | null;
   status: string;
+  status_trial?: "belum_dijadwalkan" | "terjadwal" | "selesai" | "tidak_hadir" | "dikonversi" | string | null;
+  tanggal_trial?: string | null;
+  jam_trial?: string | null;
+  guru_trial_id?: string | null;
+  guru_trial_nama?: string | null;
+  guru_trial?: { id: string; nama: string } | null;
+  hasil_observasi_trial?: string | null;
+  rekomendasi_level?: string | null;
+  catatan_admin?: string | null;
 }
 
 export interface WaitingListItem {
@@ -120,8 +133,9 @@ export interface GuruAdminItem {
 export interface KelasAdminItem {
   id: string;
   nama: string;
+  program_id?: string;
   program_nama?: string;
-  program?: { nama?: string };
+  program?: { id?: string; kode?: string; nama?: string };
   status: string;
   guru_nama?: string;
   guru?: { nama?: string };

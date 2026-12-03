@@ -27,17 +27,26 @@ interface IndikatorState {
   membaca_cerita: number;
 }
 
+function getCurrentMonthLocal(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
 export default function TutorProgressPage() {
   const [students, setStudents] = useState<SiswaItem[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState("");
-  const [bulan, setBulan] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
+  const [bulan, setBulan] = useState(getCurrentMonthLocal); // YYYY-MM local WITA
   const [indicators, setIndicators] = useState<IndikatorState>({
-    mengenal_huruf: 80,
-    membaca_suku_kata: 75,
-    membaca_kata: 70,
-    membaca_kalimat: 60,
-    membaca_cerita: 50,
+    mengenal_huruf: 75,
+    membaca_suku_kata: 70,
+    membaca_kata: 65,
+    membaca_kalimat: 55,
+    membaca_cerita: 45,
   });
+  const [hasSavedData, setHasSavedData] = useState(false);
+  const [loadingIndicators, setLoadingIndicators] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -74,16 +83,20 @@ export default function TutorProgressPage() {
   useEffect(() => {
     if (!selectedStudentId) return;
 
+    let cancelled = false;
     async function loadIndicators() {
+      setLoadingIndicators(true);
       try {
         const token = localStorage.getItem("ahe_token");
         const headers: HeadersInit = { Accept: "application/json" };
         if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch(`/api/progress-indikator/siswa/${selectedStudentId}`, { headers });
         const json = await res.json();
+        if (cancelled) return;
         if (json.success && Array.isArray(json.data)) {
           const match = json.data.find((item: any) => item.bulan === bulan);
           if (match) {
+            setHasSavedData(true);
             setIndicators({
               mengenal_huruf: match.mengenal_huruf,
               membaca_suku_kata: match.membaca_suku_kata,
@@ -92,7 +105,8 @@ export default function TutorProgressPage() {
               membaca_cerita: match.membaca_cerita,
             });
           } else {
-            // Default baseline
+            // Default baseline for new month
+            setHasSavedData(false);
             setIndicators({
               mengenal_huruf: 75,
               membaca_suku_kata: 70,
@@ -104,9 +118,14 @@ export default function TutorProgressPage() {
         }
       } catch {
         //
+      } finally {
+        if (!cancelled) setLoadingIndicators(false);
       }
     }
     loadIndicators();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedStudentId, bulan]);
 
   async function handleSave(e: React.FormEvent) {
@@ -135,8 +154,9 @@ export default function TutorProgressPage() {
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setError(json.error || "Gagal menyimpan indikator.");
+        setError(json.error || json.message || "Gagal menyimpan indikator.");
       } else {
+        setHasSavedData(true);
         setSuccess(`Indikator kemajuan membaca bulan ${bulan} berhasil disimpan.`);
         setTimeout(() => setSuccess(null), 3000);
       }
@@ -190,103 +210,132 @@ export default function TutorProgressPage() {
         </div>
       )}
 
-      <form onSubmit={handleSave} className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-6">
-        {/* Selector Siswa & Periode Bulan */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-slate-100">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-              Pilih Siswa Binaan *
-            </label>
-            <select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-600"
-            >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.nama} ({s.level_saat_ini.toUpperCase()})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-              Bulan Penilaian (Periode) *
-            </label>
-            <input
-              type="month"
-              required
-              value={bulan}
-              onChange={(e) => setBulan(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-600"
-            >
-            </input>
-          </div>
-        </div>
-
-        {/* 5 Indicators Sliders */}
-        <div className="space-y-4">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-700 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4" />
-            5 Dimensi Kompetensi Membaca Fonik AHE (0 - 100%)
+      {students.length === 0 ? (
+        <div className="bg-white rounded-3xl p-10 border border-slate-200 text-center space-y-2 shadow-sm">
+          <TrendingUp className="w-10 h-10 text-slate-300 mx-auto" />
+          <h3 className="text-sm font-bold text-slate-700">
+            Belum ada siswa binaan aktif
           </h3>
-
-          <div className="space-y-3">
-            {indicatorFields.map((field) => (
-              <div
-                key={field.key}
-                className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-2"
+          <p className="text-xs text-slate-500">
+            Penilaian 5 indikator membaca akan tersedia setelah Admin menempatkan siswa aktif ke kelas Anda.
+          </p>
+        </div>
+      ) : (
+        <form onSubmit={handleSave} className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-6">
+          {/* Selector Siswa & Periode Bulan */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-slate-100">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Pilih Siswa Binaan *
+              </label>
+              <select
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-600"
               >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900">{field.label}</h4>
-                    <p className="text-[11px] text-slate-500">{field.desc}</p>
-                  </div>
-                  <span className="text-sm font-extrabold text-fuchsia-600 bg-fuchsia-50 px-2.5 py-1 rounded-xl">
-                    {indicators[field.key]}%
-                  </span>
-                </div>
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nama} ({(s.level_saat_ini || "-").toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="5"
-                  value={indicators[field.key]}
-                  onChange={(e) =>
-                    setIndicators((prev) => ({
-                      ...prev,
-                      [field.key]: Number(e.target.value),
-                    }))
-                  }
-                  className="w-full accent-fuchsia-600 cursor-pointer"
-                />
-              </div>
-            ))}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Bulan Penilaian (Periode) *
+              </label>
+              <input
+                type="month"
+                required
+                value={bulan}
+                onChange={(e) => setBulan(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-fuchsia-600"
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-fuchsia-600 hover:bg-fuchsia-700 text-xs font-bold text-white shadow-md disabled:opacity-60 cursor-pointer transition-all"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Menyimpan...</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>Simpan Nilai Indikator Bulan Ini</span>
-              </>
-            )}
-          </button>
-        </div>
-      </form>
+          {/* 5 Indicators Sliders */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-700 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4" />
+                5 Dimensi Kompetensi Membaca Fonik AHE (0 - 100%)
+              </h3>
+              {loadingIndicators ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Memuat nilai bulan ini...
+                </span>
+              ) : hasSavedData ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Data Tersimpan ({bulan})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                  <AlertCircle className="w-3 h-3" />
+                  Belum Ada Data Bulan Ini (Nilai Default)
+                </span>
+              )}
+            </div>
+
+            <div className={`space-y-3 transition-opacity ${loadingIndicators ? "opacity-50 pointer-events-none" : ""}`}>
+              {indicatorFields.map((field) => (
+                <div
+                  key={field.key}
+                  className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">{field.label}</h4>
+                      <p className="text-[11px] text-slate-500">{field.desc}</p>
+                    </div>
+                    <span className="text-sm font-extrabold text-fuchsia-600 bg-fuchsia-50 px-2.5 py-1 rounded-xl">
+                      {indicators[field.key]}%
+                    </span>
+                  </div>
+
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={indicators[field.key]}
+                    onChange={(e) =>
+                      setIndicators((prev) => ({
+                        ...prev,
+                        [field.key]: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full accent-fuchsia-600 cursor-pointer"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+            <button
+              type="submit"
+              disabled={saving || loadingIndicators}
+              className="flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-fuchsia-600 hover:bg-fuchsia-700 text-xs font-bold text-white shadow-md disabled:opacity-60 cursor-pointer transition-all"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Menyimpan...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>{hasSavedData ? "Perbarui Nilai Indikator Bulan Ini" : "Simpan Nilai Indikator Bulan Ini"}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

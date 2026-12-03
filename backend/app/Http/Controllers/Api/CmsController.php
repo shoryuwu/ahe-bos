@@ -50,7 +50,7 @@ class CmsController extends Controller
     public function getTestimoni(Request $request)
     {
         $query = Testimoni::query();
-        if ($request->has('tampil_only')) {
+        if (!$request->boolean('all')) {
             $query->where('is_tampil', true);
         }
         $testimoni = $query->orderBy('created_at', 'desc')->get();
@@ -59,9 +59,23 @@ class CmsController extends Controller
 
     public function storeTestimoni(Request $request)
     {
+        $rawUsia = $request->input('usia_anak');
+        $parsedUsia = 5;
+        if (is_numeric($rawUsia)) {
+            $parsedUsia = (int) $rawUsia;
+        } elseif (is_string($rawUsia) && preg_match('/\d+/', $rawUsia, $m)) {
+            $parsedUsia = (int) $m[0];
+        }
+
+        $request->merge([
+            'program' => trim((string) ($request->input('program') ?: 'Membaca AHE')),
+            'usia_anak' => $parsedUsia,
+        ]);
+
         $request->validate([
             'nama_ortu' => 'required|string',
             'nama_anak' => 'required|string',
+            'usia_anak' => 'nullable|integer|min:2|max:12',
             'ulasan' => 'required|string',
             'rating' => 'required|integer|min:1|max:5',
             'program' => 'required|string',
@@ -71,7 +85,7 @@ class CmsController extends Controller
             'id' => 'tst-' . Str::random(8),
             'nama_ortu' => $request->nama_ortu,
             'nama_anak' => $request->nama_anak,
-            'usia_anak' => $request->usia_anak ?? 5,
+            'usia_anak' => $parsedUsia,
             'ulasan' => $request->ulasan,
             'rating' => $request->rating,
             'program' => $request->program,
@@ -102,7 +116,7 @@ class CmsController extends Controller
     public function getFaq(Request $request)
     {
         $query = Faq::query();
-        if ($request->has('aktif_only')) {
+        if (!$request->boolean('all')) {
             $query->where('is_aktif', true);
         }
         $faq = $query->orderBy('urutan')->get();

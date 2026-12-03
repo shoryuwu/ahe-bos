@@ -48,12 +48,20 @@ interface SiswaFormState {
 }
 
 export default function InputSesiPage() {
+  const getTodayLocal = () => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  };
+
   const [kelasList, setKelasList] = useState<KelasItem[]>([]);
   const [selectedKelasId, setSelectedKelasId] = useState("");
   const [modulList, setModulList] = useState<ModulItem[]>([]);
   const [selectedModulId, setSelectedModulId] = useState("");
 
-  const [tanggal, setTanggal] = useState(new Date().toISOString().split("T")[0]);
+  const [tanggal, setTanggal] = useState(getTodayLocal);
   const [jamMulai, setJamMulai] = useState("08:30");
   const [jamSelesai, setJamSelesai] = useState("09:30");
   const [materi, setMateri] = useState("");
@@ -66,7 +74,7 @@ export default function InputSesiPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Load teacher's classes on mount
+  // Load teacher's classes (+ substitute classes from sesi_pengganti) on mount
   useEffect(() => {
     async function loadInitialData() {
       try {
@@ -77,12 +85,29 @@ export default function InputSesiPage() {
         const res = await fetch("/api/dashboard/tutor/jadwal", { headers });
         if (res.ok) {
           const json = await res.json();
-          const list = json.kelas || json.data || [];
-          if (Array.isArray(list) && list.length > 0) {
-            setKelasList(list);
+          const ownList: KelasItem[] = Array.isArray(json.kelas || json.data) ? json.kelas || json.data : [];
+          const subSessions = Array.isArray(json.sesi_pengganti) ? json.sesi_pengganti : [];
+          const mergedMap = new Map<string, KelasItem>();
+          ownList.forEach((k) => mergedMap.set(k.id, k));
+          subSessions.forEach((sp: any) => {
+            if (sp.kelas && !mergedMap.has(sp.kelas.id)) {
+              mergedMap.set(sp.kelas.id, {
+                ...sp.kelas,
+                nama: `${sp.kelas.nama} (Pengganti)`,
+                siswa: Array.isArray(sp.kelas.siswa) ? sp.kelas.siswa : [],
+              });
+            }
+          });
+          const mergedList = Array.from(mergedMap.values());
+          if (mergedList.length > 0) {
+            setKelasList(mergedList);
             const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
             const requestedKelasId = params?.get("kelas_id");
-            const matchedClass = (requestedKelasId && list.find((k: any) => k.id === requestedKelasId)) || list[0];
+            const requestedTanggal = params?.get("tanggal");
+            if (requestedTanggal && /^\d{4}-\d{2}-\d{2}$/.test(requestedTanggal)) {
+              setTanggal(requestedTanggal);
+            }
+            const matchedClass = (requestedKelasId && mergedList.find((k) => k.id === requestedKelasId)) || mergedList[0];
             setSelectedKelasId(matchedClass.id);
             setJamMulai(matchedClass.jam_mulai || "08:30");
             setJamSelesai(matchedClass.jam_selesai || "09:30");
@@ -97,38 +122,40 @@ export default function InputSesiPage() {
     loadInitialData();
   }, []);
 
-  // When selected class changes, load modules & students
+  // When selected class changes, load matching program modules & reset students
   useEffect(() => {
     if (!selectedKelasId) return;
 
     const currentClass = kelasList.find((k) => k.id === selectedKelasId);
+    setSelectedModulId("");
     if (currentClass) {
       setJamMulai(currentClass.jam_mulai || "08:30");
       setJamSelesai(currentClass.jam_selesai || "09:30");
 
-      // Initialize students form state
       setSiswaData(
-        currentClass.siswa.map((s) => ({
+        (currentClass.siswa ?? []).map((s) => ({
           siswa_id: s.id,
           nama: s.nama,
           absensi: "hadir",
           nilai: 85,
           mood: 5,
           langkah_selesai: [1, 2, 3, 4, 5, 6],
-          catatan: "Mengikuti sesi dengan sangat baik dan fokus.",
+          catatan: "",
+          video_url: "",
         }))
       );
     }
 
-    // Fetch modules
     async function fetchModules() {
       try {
         const token = localStorage.getItem("ahe_token");
         const headers: HeadersInit = { Accept: "application/json" };
         if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch("/api/modul", { headers });
+        const progId = (currentClass?.program as any)?.id;
+        const url = progId ? `/api/modul?program_id=${progId}` : "/api/modul";
+        const res = await fetch(url, { headers });
         const json = await res.json();
-        if (json.success) {
+        if (res.ok && Array.isArray(json.data)) {
           setModulList(json.data);
         }
       } catch {
@@ -148,17 +175,18 @@ export default function InputSesiPage() {
     { num: 6, label: "Dongeng Penutup" },
   ];
 
+  // Immutable state updaters (aman di React StrictMode)
   function toggleStep(studentIndex: number, stepNum: number) {
-    setSiswaData((prev) => {
-      const copy = [...prev];
-      const steps = copy[studentIndex].langkah_selesai;
-      if (steps.includes(stepNum)) {
-        copy[studentIndex].langkah_selesai = steps.filter((s) => s !== stepNum);
-      } else {
-        copy[studentIndex].langkah_selesai = [...steps, stepNum].sort();
-      }
-      return copy;
-    });
+    setSiswaData((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== studentIndex) return item;
+        const steps = item.langkah_selesai;
+        const nextSteps = steps.includes(stepNum)
+          ? steps.filter((s) => s !== stepNum)
+          : [...steps, stepNum].sort((a, b) => a - b);
+        return { ...item, langkah_selesai: nextSteps };
+      })
+    );
   }
 
   function updateStudentField<K extends keyof SiswaFormState>(
@@ -166,15 +194,21 @@ export default function InputSesiPage() {
     field: K,
     val: SiswaFormState[K]
   ) {
-    setSiswaData((prev) => {
-      const copy = [...prev];
-      copy[index][field] = val;
-      return copy;
-    });
+    setSiswaData((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, [field]: val } : item))
+    );
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!selectedKelasId) {
+      setError("Belum ada kelas yang dipilih.");
+      return;
+    }
+    if (jamSelesai <= jamMulai) {
+      setError("Jam selesai harus lebih akhir daripada jam mulai.");
+      return;
+    }
     if (!materi.trim()) {
       setError("Materi pembelajaran hari ini wajib diisi.");
       return;
@@ -202,10 +236,22 @@ export default function InputSesiPage() {
           materi,
           catatan_umum: catatanUmum,
           video_url: videoUrl.trim() || null,
-          siswa_data: siswaData.map((s) => ({
-            ...s,
-            video_url: s.video_url?.trim() || videoUrl.trim() || null,
-          })),
+          siswa_data: siswaData.map((s) =>
+            s.absensi === "hadir"
+              ? {
+                  siswa_id: s.siswa_id,
+                  absensi: s.absensi,
+                  nilai: s.nilai,
+                  mood: s.mood,
+                  langkah_selesai: s.langkah_selesai,
+                  catatan: s.catatan.trim() || null,
+                  video_url: s.video_url?.trim() || videoUrl.trim() || null,
+                }
+              : {
+                  siswa_id: s.siswa_id,
+                  absensi: s.absensi,
+                }
+          ),
         }),
       });
 
@@ -216,9 +262,21 @@ export default function InputSesiPage() {
         setSuccess(
           `Sesi belajar tanggal ${tanggal} berhasil disimpan! Absensi, penilaian, dan link video rekaman telah otomatis masuk ke dashboard orang tua.`
         );
+        setSelectedModulId("");
         setMateri("");
         setCatatanUmum("");
         setVideoUrl("");
+        setSiswaData((prev) =>
+          prev.map((s) => ({
+            ...s,
+            absensi: "hadir",
+            nilai: 85,
+            mood: 5,
+            langkah_selesai: [1, 2, 3, 4, 5, 6],
+            catatan: "",
+            video_url: "",
+          }))
+        );
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch {
@@ -311,29 +369,76 @@ export default function InputSesiPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Mulai
-                </label>
-                <input
-                  type="time"
-                  value={jamMulai}
-                  onChange={(e) => setJamMulai(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-fuchsia-600 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Selesai
-                </label>
-                <input
-                  type="time"
-                  value={jamSelesai}
-                  onChange={(e) => setJamSelesai(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 focus:bg-white focus:ring-2 focus:ring-fuchsia-600 focus:outline-none"
-                />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(() => {
+                const hours = ["07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21"];
+                const minutes = ["00", "15", "30", "45"];
+                const [mH = "08", mM = "30"] = (jamMulai || "08:30").split(":");
+                const [sH = "09", sM = "30"] = (jamSelesai || "09:30").split(":");
+                const mMinOpts = minutes.includes(mM) ? minutes : [mM, ...minutes].sort();
+                const sMinOpts = minutes.includes(sM) ? minutes : [sM, ...minutes].sort();
+
+                return (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                        Mulai (WITA)
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <select
+                          aria-label="Jam Mulai"
+                          value={mH}
+                          onChange={(e) => setJamMulai(`${e.target.value}:${mM}`)}
+                          className="flex-1 px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono font-semibold text-slate-900 text-center focus:bg-white focus:ring-2 focus:ring-fuchsia-600 focus:outline-none"
+                        >
+                          {hours.map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
+                        </select>
+                        <span className="font-bold text-slate-500">:</span>
+                        <select
+                          aria-label="Menit Mulai"
+                          value={mM}
+                          onChange={(e) => setJamMulai(`${mH}:${e.target.value}`)}
+                          className="flex-1 px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono font-semibold text-slate-900 text-center focus:bg-white focus:ring-2 focus:ring-fuchsia-600 focus:outline-none"
+                        >
+                          {mMinOpts.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                        Selesai (WITA)
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <select
+                          aria-label="Jam Selesai"
+                          value={sH}
+                          onChange={(e) => setJamSelesai(`${e.target.value}:${sM}`)}
+                          className="flex-1 px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono font-semibold text-slate-900 text-center focus:bg-white focus:ring-2 focus:ring-fuchsia-600 focus:outline-none"
+                        >
+                          {hours.map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
+                        </select>
+                        <span className="font-bold text-slate-500">:</span>
+                        <select
+                          aria-label="Menit Selesai"
+                          value={sM}
+                          onChange={(e) => setJamSelesai(`${sH}:${e.target.value}`)}
+                          className="flex-1 px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono font-semibold text-slate-900 text-center focus:bg-white focus:ring-2 focus:ring-fuchsia-600 focus:outline-none"
+                        >
+                          {sMinOpts.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -403,7 +508,7 @@ export default function InputSesiPage() {
               <Users className="w-4 h-4 text-fuchsia-600" />
               2. Penilaian Peserta Didik ({siswaData.length} Siswa)
             </h3>
-            <span className="text-xs text-slate-500">Maksimal 6 siswa per kelas AHE</span>
+            <span className="text-xs text-slate-500">Maksimal 2 siswa per kelas AHE (semi-private 1:2)</span>
           </div>
 
           <div className="grid grid-cols-1 gap-4">
@@ -451,6 +556,13 @@ export default function InputSesiPage() {
                     ))}
                   </div>
                 </div>
+
+                {/* If Absent, show clear notice that grading is skipped */}
+                {s.absensi !== "hadir" && (
+                  <div className="mt-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                    Status <strong className="uppercase">{s.absensi}</strong> — skor nilai sesi, mood, 6 langkah AHE, dan catatan pujian tidak akan dicatat untuk siswa ini.
+                  </div>
+                )}
 
                 {/* If Attended, show Score Sliders, Mood, Steps & Notes */}
                 {s.absensi === "hadir" && (

@@ -43,6 +43,9 @@ interface SesiFromAPI {
 export default function TutorOverviewPage() {
   const [classes, setClasses] = useState<KelasFromAPI[]>([]);
   const [recentSessions, setRecentSessions] = useState<SesiFromAPI[]>([]);
+  const [totalSesiCount, setTotalSesiCount] = useState<number>(0);
+  const [trialCount, setTrialCount] = useState<number>(0);
+  const [substituteCount, setSubstituteCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -55,23 +58,32 @@ export default function TutorOverviewPage() {
         const resJadwal = await fetch("/api/dashboard/tutor/jadwal", { headers });
         if (resJadwal.ok) {
           const json = await resJadwal.json();
-          // API returns: { guru, kelas: [...], sesi_hari_ini: [...], sesi_terakhir: [...] }
           const kelasList = json.kelas || json.data || [];
           setClasses(Array.isArray(kelasList) ? kelasList : []);
+          setTrialCount(Array.isArray(json.trial_terjadwal) ? json.trial_terjadwal.length : 0);
+          setSubstituteCount(Array.isArray(json.sesi_pengganti) ? json.sesi_pengganti.length : 0);
 
           const sesiTerakhir = json.sesi_terakhir || [];
+          if (typeof json.total_sesi === "number") {
+            setTotalSesiCount(json.total_sesi);
+          } else if (Array.isArray(sesiTerakhir)) {
+            setTotalSesiCount(sesiTerakhir.length);
+          }
           if (Array.isArray(sesiTerakhir) && sesiTerakhir.length > 0) {
             setRecentSessions(sesiTerakhir.slice(0, 5));
-            return; // skip second fetch
+            return;
           }
         }
 
-        // Fallback: hit /api/sesi for session list
+        // Fallback: hit /api/sesi (filter out dibatalkan)
         const resSesi = await fetch("/api/sesi", { headers });
         if (resSesi.ok) {
           const json = await resSesi.json();
-          const list = json.data || json.sesi || [];
-          setRecentSessions(Array.isArray(list) ? list.slice(0, 5) : []);
+          const list = (Array.isArray(json.data || json.sesi) ? json.data || json.sesi : []).filter(
+            (s: any) => s.status_sesi !== "dibatalkan"
+          );
+          setTotalSesiCount(list.length);
+          setRecentSessions(list.slice(0, 5));
         }
       } catch {
         // silently fail
@@ -157,10 +169,31 @@ export default function TutorOverviewPage() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500 uppercase">Sesi Terdokumentasi</span>
-            <p className="text-2xl font-black text-slate-900">{recentSessions.length}</p>
+            <p className="text-2xl font-black text-slate-900">{totalSesiCount}</p>
           </div>
         </div>
       </div>
+
+      {/* Info Tugas Tambahan (Trial & Pengganti) */}
+      {(trialCount > 0 || substituteCount > 0) && (
+        <div className="p-4 rounded-2xl bg-violet-50 border border-violet-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-violet-900">
+          <div className="space-y-0.5">
+            <strong className="block font-bold">Ada Agenda Khusus di Jadwal Anda:</strong>
+            <span>
+              {trialCount > 0 ? `${trialCount} sesi Kelas Trial terjadwal` : ""}
+              {trialCount > 0 && substituteCount > 0 ? " • " : ""}
+              {substituteCount > 0 ? `${substituteCount} penugasan Tutor Pengganti` : ""}
+            </span>
+          </div>
+          <Link
+            href="/tutor/jadwal"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold shrink-0"
+          >
+            <span>Lihat di Jadwal</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* Active Classes Grid */}
       <div className="space-y-4">
@@ -217,7 +250,7 @@ export default function TutorOverviewPage() {
                       : "Belum ada siswa"}
                   </span>
                   <Link
-                    href="/tutor/input-sesi"
+                    href={`/tutor/input-sesi?kelas_id=${cls.id}`}
                     className="inline-flex items-center gap-1 text-xs font-bold text-fuchsia-600 hover:text-fuchsia-700"
                   >
                     Catat KBM

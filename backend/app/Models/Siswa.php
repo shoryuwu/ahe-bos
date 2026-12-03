@@ -17,16 +17,19 @@ class Siswa extends Model
     protected $appends = ['tutor', 'kehadiran_persen', 'progress_persen'];
 
     protected $casts = [
-        'tanggal_lahir' => 'date',
-        'tanggal_masuk' => 'date',
-        'tanggal_keluar' => 'date',
+        'tanggal_lahir' => 'date:Y-m-d',
+        'tanggal_masuk' => 'date:Y-m-d',
+        'tanggal_keluar' => 'date:Y-m-d',
     ];
 
     public function getKehadiranPersenAttribute(): int
     {
-        $total = $this->absensi()->count();
+        $baseQuery = $this->absensi()->whereHas('sesi', function ($q) {
+            $q->where('status_sesi', '!=', 'dibatalkan');
+        });
+        $total = (clone $baseQuery)->count();
         if ($total === 0) return 100;
-        $hadir = $this->absensi()->where('status', 'hadir')->count();
+        $hadir = (clone $baseQuery)->where('status', 'hadir')->count();
         return (int) round(($hadir / $total) * 100);
     }
 

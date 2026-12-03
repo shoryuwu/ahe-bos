@@ -17,7 +17,7 @@ class Guru extends Model
     protected $casts = [
         'spesialisasi' => 'array',
         'is_active' => 'boolean',
-        'tanggal_gabung' => 'date',
+        'tanggal_gabung' => 'date:Y-m-d',
     ];
 
     public function user()

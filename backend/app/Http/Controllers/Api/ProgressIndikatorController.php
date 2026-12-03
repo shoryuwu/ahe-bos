@@ -13,13 +13,12 @@ class ProgressIndikatorController extends Controller
 {
     public function show(Request $request, $siswaId)
     {
-        $siswa = Siswa::with('orangtua')->find($siswaId);
+        $siswa = Siswa::with(['orangtua', 'kelas'])->find($siswaId);
         if (!$siswa) {
             return response()->json(['error' => 'Siswa tidak ditemukan'], 404);
         }
 
-        $user = $request->user();
-        if ($user && $user->role === 'orangtua' && (!$siswa->orangtua || $siswa->orangtua->user_id !== $user->id)) {
+        if ($this->deniesAccess($request, $siswa)) {
             return response()->json(['error' => 'Anda tidak memiliki akses terhadap data anak ini'], 403);
         }
 
@@ -41,9 +40,13 @@ class ProgressIndikatorController extends Controller
             'membaca_cerita' => 'required|integer|min:0|max:100',
         ]);
 
-        $siswa = Siswa::find($siswaId);
+        $siswa = Siswa::with('kelas')->find($siswaId);
         if (!$siswa) {
             return response()->json(['error' => 'Siswa tidak ditemukan'], 404);
+        }
+
+        if ($this->deniesAccess($request, $siswa)) {
+            return response()->json(['error' => 'Anda hanya dapat memperbarui progres siswa di kelas Anda'], 403);
         }
 
         $progress = ProgressIndikator::updateOrCreate(
@@ -65,5 +68,21 @@ class ProgressIndikatorController extends Controller
             'message' => 'Progress indikator berhasil disimpan',
             'data' => $progress
         ]);
+    }
+
+    private function deniesAccess(Request $request, Siswa $siswa): bool
+    {
+        $user = $request->user();
+        if (!$user || $user->role === 'admin') {
+            return false;
+        }
+        if ($user->role === 'orangtua') {
+            return !$siswa->orangtua || $siswa->orangtua->user_id !== $user->id;
+        }
+        if ($user->role === 'tutor') {
+            $guruId = $user->guru?->id ?? \App\Models\Guru::where('email', $user->email)->value('id');
+            return !$guruId || !$siswa->kelas || $siswa->kelas->guru_id !== $guruId;
+        }
+        return false;
     }
 }

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { MessageCircle, CheckCircle2, Zap } from "lucide-react";
 import { SectionTitle } from "@/components/shared/SectionTitle";
 import { faqs as fallbackFaqs } from "@/data";
+import { usePublicSettings } from "@/hooks/usePublicSettings";
 
 interface FAQDisplayItem {
   id: string;
@@ -12,6 +13,7 @@ interface FAQDisplayItem {
 }
 
 export function FAQSection() {
+  const settings = usePublicSettings();
   const [items, setItems] = useState<FAQDisplayItem[]>(fallbackFaqs);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
@@ -58,7 +60,7 @@ export function FAQSection() {
                 Tim kami siap membantu Anda! Hubungi kami via WhatsApp dan dapatkan jawaban dalam hitungan menit.
               </p>
               <a
-                href="https://wa.me/6281234567890?text=Halo%20AHE%2C%20saya%20ingin%20bertanya..."
+                href={`https://wa.me/${settings.kontak_wa}?text=Halo%20AHE%2C%20saya%20ingin%20bertanya...`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-5 py-3 bg-white rounded-xl text-[var(--ahe-purple)] text-sm font-semibold hover:bg-white/90 transition-colors shadow-sm"

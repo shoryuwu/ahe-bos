@@ -13,9 +13,10 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { SectionTitle } from "@/components/shared/SectionTitle";
-import { CONTACT_INFO } from "@/constants";
+import { usePublicSettings } from "@/hooks/usePublicSettings";
 
 export function ContactSection() {
+  const settings = usePublicSettings();
   const [form, setForm] = useState({ name: "", phone: "", topic: "trial", message: "" });
 
   const buildWaUrl = () => {
@@ -29,12 +30,12 @@ export function ContactSection() {
         : "Informasi Umum";
 
     const text = [
-      `Halo AHE Karang Joang, saya ${form.name.trim() || "Orang Tua"}${form.phone ? ` (${form.phone})` : ""}.`,
+      `Halo ${settings.nama_bimbel}, saya ${form.name.trim() || "Orang Tua"}${form.phone ? ` (${form.phone})` : ""}.`,
       `Topik: ${topicLabel}`,
       form.message.trim() ? `Pertanyaan: ${form.message.trim()}` : "Saya ingin berkonsultasi mengenai bimbingan baca AHE.",
     ].join("\n\n");
 
-    return `https://wa.me/${CONTACT_INFO.whatsapp}?text=${encodeURIComponent(text)}`;
+    return `https://wa.me/${settings.kontak_wa}?text=${encodeURIComponent(text)}`;
   };
 
   return (
@@ -204,7 +205,7 @@ export function ContactSection() {
                   <div>
                     <span className="block text-xs font-medium text-slate-400">Alamat Unit</span>
                     <p className="text-slate-700 text-xs sm:text-sm leading-relaxed mt-0.5">
-                      {CONTACT_INFO.address}
+                      {settings.alamat}
                     </p>
                   </div>
                 </li>
@@ -216,12 +217,12 @@ export function ContactSection() {
                   <div>
                     <span className="block text-xs font-medium text-slate-400">Telepon & WhatsApp</span>
                     <a
-                      href={`https://wa.me/${CONTACT_INFO.whatsapp}`}
+                      href={`https://wa.me/${settings.kontak_wa}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-slate-800 hover:text-purple-600 text-xs sm:text-sm font-semibold transition-colors mt-0.5 block"
                     >
-                      {CONTACT_INFO.phone}
+                      {settings.phone_display}
                     </a>
                   </div>
                 </li>
@@ -233,10 +234,10 @@ export function ContactSection() {
                   <div>
                     <span className="block text-xs font-medium text-slate-400">Email Resmi</span>
                     <a
-                      href={`mailto:${CONTACT_INFO.email}`}
+                      href={`mailto:${settings.email}`}
                       className="text-slate-800 hover:text-purple-600 text-xs sm:text-sm font-semibold transition-colors mt-0.5 block"
                     >
-                      {CONTACT_INFO.email}
+                      {settings.email}
                     </a>
                   </div>
                 </li>
@@ -248,7 +249,7 @@ export function ContactSection() {
                   <div>
                     <span className="block text-xs font-medium text-slate-400">Jam Operasional</span>
                     <p className="text-slate-700 text-xs sm:text-sm mt-0.5">
-                      {CONTACT_INFO.hours}
+                      {settings.jam_operasional}
                     </p>
                   </div>
                 </li>

@@ -85,48 +85,48 @@ export const programs: Program[] = [
   },
 ];
 
-// ─── Method Steps ─────────────────────────────────────────────────────────────
+// ─── Method Steps (Resmi 6 Langkah Metode AHE) ────────────────────────────────
 export const methodSteps: MethodStep[] = [
   {
     step: 1,
     title: "Senam Otak",
-    description: "Aktivitas fisik ringan untuk merangsang konsentrasi dan kesiapan otak, seperti gerakan menyilang atau menggambar angka delapan tidur.",
+    description: "Aktivitas fisik ringan untuk merangsang konsentrasi dan kesiapan otak anak sebelum mulai membaca.",
     icon: "🧠",
     color: "bg-indigo-500",
   },
   {
     step: 2,
-    title: "Remidi (Evaluasi / Mengulang)",
-    description: "Mengevaluasi atau mengulang materi pelajaran yang diberikan pada pertemuan sebelumnya untuk memastikan pemahaman anak benar-benar kuat.",
-    icon: "🔄",
+    title: "Tunjuk Bunyi",
+    description: "Anak menunjuk huruf dan melafalkan bunyi foniknya secara langsung agar asosiasi bentuk dan suara melekat kuat.",
+    icon: "👆",
     color: "bg-amber-500",
   },
   {
     step: 3,
-    title: "Membaca Modul",
-    description: "Sesi utama di mana anak membaca modul atau buku pelajaran AHE yang disesuaikan dengan tingkat kemampuan mereka.",
-    icon: "📚",
+    title: "Remas Kata",
+    description: "Latihan menggabungkan suku kata menjadi kata utuh secara menyenangkan tanpa mengeja kaku.",
+    icon: "🧩",
     color: "bg-violet-500",
   },
   {
     step: 4,
-    title: "Pengayaan",
-    description: "Memberikan latihan tambahan atau materi baru untuk memperluas kosakata dan kemampuan membaca anak.",
-    icon: "✨",
+    title: "Baca Kartu",
+    description: "Membaca kartu kata dan modul bertahap sesuai level anak untuk melatih kelancaran dan kepercayaan diri.",
+    icon: "📚",
     color: "bg-fuchsia-500",
   },
   {
     step: 5,
-    title: "Menulis",
-    description: "Melatih motorik halus dan pengenalan kata dengan cara menuliskan kembali huruf atau kata yang telah dipelajari.",
+    title: "Tulis Fonik",
+    description: "Melatih motorik halus sekaligus memperkuat memori membaca dengan menuliskan kembali bunyi dan kata yang dipelajari.",
     icon: "📝",
     color: "bg-sky-500",
   },
   {
     step: 6,
-    title: "Permainan",
-    description: "Ditutup dengan games edukatif interaktif agar proses belajar tetap menyenangkan, menghilangkan kebosanan, dan memotivasi anak untuk terus belajar.",
-    icon: "🎮",
+    title: "Dongeng Penutup",
+    description: "Sesi ditutup dengan dongeng interaktif atau permainan edukatif agar anak pulang dengan perasaan senang dan antusias belajar lagi.",
+    icon: "📖",
     color: "bg-emerald-500",
   },
 ];

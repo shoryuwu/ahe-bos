@@ -83,7 +83,7 @@ export function LaporanTab({
                     <td className="px-5 py-3.5">
                       <span className="font-semibold text-foreground block">{s.kelas?.nama || "Kelas"}</span>
                       <span className="text-[11px] text-muted-foreground">
-                        Tutor: {s.kelas?.guru_nama || "-"}
+                        Tutor: {s.tutor?.nama || s.kelas?.guru?.nama || s.kelas?.guru_nama || "-"}
                       </span>
                     </td>
                     <td className="px-5 py-3.5 font-bold text-emerald-700 dark:text-emerald-400">

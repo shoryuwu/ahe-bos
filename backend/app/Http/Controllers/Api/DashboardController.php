@@ -21,19 +21,19 @@ class DashboardController extends Controller
     {
         $totalSiswa = Siswa::where('status', 'aktif')->count();
         $totalGuru = Guru::where('is_active', true)->count();
-        $totalKelas = Kelas::where('status', 'aktif')->count();
+        $totalKelas = Kelas::whereIn('status', ['aktif', 'penuh'])->count();
         $pendaftaranMenunggu = Pendaftaran::where('status', 'menunggu')->count();
         $asesmenMenunggu = Asesmen::where('status', 'menunggu')->count();
 
-        // Kehadiran bulan ini
+        // Kehadiran bulan ini (hanya sesi yang tidak dibatalkan, berdasarkan tanggal sesi)
         $now = Carbon::now();
-        $totalAbsensiBulanIni = Absensi::whereMonth('created_at', $now->month)
-            ->whereYear('created_at', $now->year)
-            ->count();
-        $hadirBulanIni = Absensi::whereMonth('created_at', $now->month)
-            ->whereYear('created_at', $now->year)
-            ->where('status', 'hadir')
-            ->count();
+        $absensiAktifBulanIni = Absensi::whereHas('sesi', function ($q) use ($now) {
+            $q->where('status_sesi', '!=', 'dibatalkan')
+              ->whereMonth('tanggal', $now->month)
+              ->whereYear('tanggal', $now->year);
+        });
+        $totalAbsensiBulanIni = (clone $absensiAktifBulanIni)->count();
+        $hadirBulanIni = (clone $absensiAktifBulanIni)->where('status', 'hadir')->count();
 
         $persentaseKehadiran = $totalAbsensiBulanIni > 0
             ? round(($hadirBulanIni / $totalAbsensiBulanIni) * 100, 1)
@@ -45,11 +45,14 @@ class DashboardController extends Controller
             ->groupBy('level_saat_ini')
             ->get();
 
-        // Siswa perlu perhatian (alpha >= 3)
-        $siswaAlpha = Siswa::whereHas('absensi', function ($q) use ($now) {
+        // Siswa perlu perhatian (alpha >= 3 bulan ini, kecualikan sesi dibatalkan)
+        $siswaAlpha = Siswa::where('status', 'aktif')->whereHas('absensi', function ($q) use ($now) {
             $q->where('status', 'alpha')
-              ->whereMonth('created_at', $now->month)
-              ->whereYear('created_at', $now->year);
+              ->whereHas('sesi', function ($sq) use ($now) {
+                  $sq->where('status_sesi', '!=', 'dibatalkan')
+                     ->whereMonth('tanggal', $now->month)
+                     ->whereYear('tanggal', $now->year);
+              });
         }, '>=', 3)->with(['orangtua', 'kelas'])->get();
 
         // Pendaftaran terbaru
@@ -104,10 +107,16 @@ class DashboardController extends Controller
                 $q->with('guru')->orderBy('tanggal', 'desc')->take(10);
             },
             'nilaiSesi' => function ($q) {
-                $q->with('sesi')->orderBy('created_at', 'desc')->take(15);
+                $q->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'))
+                  ->with('sesi')
+                  ->orderBy('created_at', 'desc')
+                  ->take(15);
             },
             'absensi' => function ($q) {
-                $q->with('sesi')->orderBy('created_at', 'desc')->take(20);
+                $q->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'))
+                  ->with('sesi')
+                  ->orderBy('created_at', 'desc')
+                  ->take(20);
             },
             'asesmen' => function ($q) {
                 $q->with('guru')->orderBy('tanggal_pengajuan', 'desc')->take(10);
@@ -116,8 +125,42 @@ class DashboardController extends Controller
 
         // Reshape each siswa to include computed fields expected by frontend
         $children = $allSiswa->map(function ($s) {
+            $kelasResolved = $s->kelas;
+            $tutorResolved = $s->kelas?->guru;
+
+            // Fallback kelas & tutor terakhir untuk anak yang sudah lulus / nonaktif
+            if (!$kelasResolved) {
+                $lastAbs = $s->absensi->first();
+                if ($lastAbs && $lastAbs->sesi_id) {
+                    $lastSesi = SesiBelajar::with(['kelas.program', 'guru'])->find($lastAbs->sesi_id);
+                    $kelasResolved = $lastSesi?->kelas;
+                    $tutorResolved = $lastSesi?->guru ?? $lastSesi?->kelas?->guru;
+                }
+            }
+            if (!$tutorResolved && $s->asesmen->isNotEmpty()) {
+                $tutorResolved = $s->asesmen->first()->guru;
+            }
+
+            // Rekap penuh seluruh absensi (tidak terpotong limit take(20))
+            $absAllQuery = Absensi::where('siswa_id', $s->id)
+                ->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'));
+            $totalAbs = (clone $absAllQuery)->count();
+            $hadirAbs = (clone $absAllQuery)->where('status', 'hadir')->count();
+            $izinAbs = (clone $absAllQuery)->where('status', 'izin')->count();
+            $sakitAbs = (clone $absAllQuery)->where('status', 'sakit')->count();
+            $alphaAbs = (clone $absAllQuery)->where('status', 'alpha')->count();
+
             return array_merge($s->toArray(), [
-                'tutor' => $s->kelas?->guru ?? null,
+                'kelas' => $kelasResolved,
+                'tutor' => $tutorResolved,
+                'kehadiran_summary' => [
+                    'total' => $totalAbs,
+                    'hadir' => $hadirAbs,
+                    'izin' => $izinAbs,
+                    'sakit' => $sakitAbs,
+                    'alpha' => $alphaAbs,
+                    'persen' => $totalAbs > 0 ? round(($hadirAbs / $totalAbs) * 100, 1) : 0,
+                ],
             ]);
         });
 
@@ -127,12 +170,29 @@ class DashboardController extends Controller
             ? $children->firstWhere('id', $targetId)
             : $children->first();
 
+        // Daftar pendaftaran Kelas Trial milik orang tua ini yang masih aktif (belum diterima/ditolak)
+        $emailLower = strtolower(trim((string) ($orangtua->email ?: $user->email)));
+        $cleanWa = trim((string) ($orangtua->no_wa ?? ''));
+        $hasValidWa = preg_match('/\d{6,}/', $cleanWa) === 1;
+        $trialRegistrations = Pendaftaran::with(['program', 'guruTrial'])
+            ->where('tipe_pendaftaran', 'trial')
+            ->where(function ($q) use ($emailLower, $cleanWa, $hasValidWa) {
+                $q->whereRaw('LOWER(email) = ?', [$emailLower]);
+                if ($hasValidWa) {
+                    $q->orWhere('no_wa', $cleanWa);
+                }
+            })
+            ->whereIn('status', ['menunggu', 'diproses', 'ditunda'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
         return response()->json([
             'success' => true,
             'data' => [
-                'ortu'        => $orangtua,
-                'children'    => $children,
-                'childDetail' => $childDetail,
+                'ortu'               => $orangtua,
+                'children'           => $children,
+                'childDetail'        => $childDetail,
+                'trialRegistrations' => $trialRegistrations,
             ],
         ]);
     }
@@ -150,12 +210,9 @@ class DashboardController extends Controller
             return response()->json(['error' => 'Data guru belum terhubung'], 404);
         }
 
-        // Bersihkan sisa data siswa dummy dari pengujian otomatis agar kuota rombel tetap bersih (<= 2 siswa)
-        Siswa::where('nama', 'like', 'Bintang Tes%')->delete();
-
         $kelas = Kelas::with(['program', 'siswa' => fn($q) => $q->where('status', 'aktif')])
             ->where('guru_id', $guru->id)
-            ->where('status', 'aktif')
+            ->whereIn('status', ['aktif', 'penuh'])
             ->get();
 
         $today = Carbon::today()->toDateString();
@@ -167,10 +224,44 @@ class DashboardController extends Controller
             ->where('tanggal', $today)
             ->get();
 
-        $sesiTerakhir = SesiBelajar::with(['kelas.program'])
-            ->where('guru_id', $guru->id)
+        $sesiBaseQuery = SesiBelajar::where('status_sesi', '!=', 'dibatalkan')
+            ->where(function ($q) use ($guru) {
+                $q->where('guru_id', $guru->id)
+                  ->orWhere('guru_pengganti_id', $guru->id);
+            });
+        $totalSesi = (clone $sesiBaseQuery)->count();
+
+        $sesiTerakhir = (clone $sesiBaseQuery)
+            ->with(['kelas.program', 'absensi', 'nilai'])
             ->orderBy('tanggal', 'desc')
             ->take(10)
+            ->get()
+            ->map(function ($s) {
+                $arr = $s->toArray();
+                $arr['hadir_count'] = $s->absensi->where('status', 'hadir')->count();
+                $arr['total_siswa'] = $s->absensi->count();
+                $arr['rata_rata_nilai'] = $s->nilai->count() > 0
+                    ? round((float) $s->nilai->avg('nilai'), 1)
+                    : null;
+                return $arr;
+            });
+
+        // Sesi terjadwal di mana tutor ini ditugaskan sebagai tutor pengganti
+        $sesiPengganti = SesiBelajar::with([
+                'kelas.program',
+                'kelas.siswa' => fn($q) => $q->where('status', 'aktif'),
+                'guru',
+            ])
+            ->where('guru_pengganti_id', $guru->id)
+            ->where('status_sesi', 'terjadwal')
+            ->orderBy('tanggal', 'asc')
+            ->get();
+
+        $trialTerjadwal = Pendaftaran::with(['program', 'guruTrial'])
+            ->where('tipe_pendaftaran', 'trial')
+            ->where('guru_trial_id', $guru->id)
+            ->whereIn('status', ['menunggu', 'diproses'])
+            ->orderBy('tanggal_trial', 'asc')
             ->get();
 
         return response()->json([
@@ -178,8 +269,11 @@ class DashboardController extends Controller
             'data' => $kelas,
             'guru' => $guru,
             'kelas' => $kelas,
+            'total_sesi' => $totalSesi,
             'sesi_hari_ini' => $sesiHariIni,
             'sesi_terakhir' => $sesiTerakhir,
+            'sesi_pengganti' => $sesiPengganti,
+            'trial_terjadwal' => $trialTerjadwal,
         ]);
     }
 }

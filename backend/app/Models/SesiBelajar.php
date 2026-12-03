@@ -15,7 +15,7 @@ class SesiBelajar extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'tanggal' => 'date',
+        'tanggal' => 'date:Y-m-d',
     ];
 
     public function kelas()

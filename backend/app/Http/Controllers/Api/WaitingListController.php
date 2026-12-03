@@ -49,6 +49,9 @@ class WaitingListController extends Controller
         if ($pendaftaran->status === 'diterima') {
             return response()->json(['error' => 'Pendaftaran ini sudah diterima sebelumnya'], 422);
         }
+        if ($pendaftaran->status === 'ditolak') {
+            return response()->json(['error' => 'Pendaftaran yang sudah ditolak tidak dapat dimasukkan ke waiting list'], 422);
+        }
 
         $existing = WaitingList::where('pendaftaran_id', $pendaftaran->id)
             ->where('status', 'menunggu')
@@ -63,9 +66,23 @@ class WaitingListController extends Controller
             ]);
         }
 
+        // Prioritaskan rekomendasi_level hasil observasi trial jika ada, baru fallback ke program_diminati
+        $rawProgram = $request->program_id
+            ?? $pendaftaran->rekomendasi_level
+            ?? $pendaftaran->program_diminati
+            ?? 'prg-001';
+        $program = \App\Models\Program::where('id', $rawProgram)
+            ->orWhere('kode', $rawProgram)
+            ->orWhereRaw('LOWER(nama) = ?', [strtolower((string) $rawProgram)])
+            ->first() ?? \App\Models\Program::orderBy('urutan')->first();
+
+        if (!$program) {
+            return response()->json(['error' => 'Program belajar tidak ditemukan'], 422);
+        }
+
         $pendaftaran->update(['status' => 'ditunda']);
 
-        $programId = $request->program_id ?? $pendaftaran->program_diminati ?? 'prg-001';
+        $programId = $program->id;
         $prefJadwal = $request->preferensi_jadwal ?? $pendaftaran->preferensi_jadwal ?? ['fleksibel'];
         if (is_string($prefJadwal)) {
             $prefJadwal = [$prefJadwal];
@@ -109,20 +126,100 @@ class WaitingListController extends Controller
             return response()->json(['error' => 'Data waiting list tidak ditemukan'], 404);
         }
 
-        $kelas = Kelas::withCount('siswa')->find($request->kelas_id);
+        if ($waiting->status !== 'menunggu') {
+            return response()->json(['error' => 'Antrean waiting list ini sudah diproses sebelumnya'], 422);
+        }
+
+        $pd = $waiting->pendaftaran;
+        if (!$pd) {
+            return response()->json(['error' => 'Data pendaftaran terkait tidak ditemukan'], 404);
+        }
+        if ($pd->status === 'diterima') {
+            $waiting->update(['status' => 'ditempatkan']);
+            return response()->json(['error' => 'Pendaftaran terkait sudah diterima sebelumnya'], 422);
+        }
+        if ($pd->status === 'ditolak') {
+            $waiting->update(['status' => 'dibatalkan']);
+            return response()->json(['error' => 'Pendaftaran yang sudah ditolak tidak dapat ditempatkan ke kelas'], 422);
+        }
+        if ($pd->tipe_pendaftaran === 'trial' && $pd->status_trial !== 'selesai') {
+            return response()->json([
+                'error' => 'Pendaftar Kelas Trial harus menyelesaikan sesi observasi trial terlebih dahulu sebelum ditempatkan ke kelas reguler.'
+            ], 422);
+        }
+
+        $kelas = Kelas::with(['program', 'guru'])
+            ->withCount(['siswa' => fn($q) => $q->where('status', 'aktif')])
+            ->find($request->kelas_id);
+        if (!$kelas) {
+            return response()->json(['error' => 'Kelas tidak ditemukan'], 404);
+        }
+        if ($kelas->status === 'nonaktif') {
+            return response()->json(['error' => "Kelas {$kelas->nama} sedang nonaktif"], 422);
+        }
+
         $maxKapasitas = $kelas->kapasitas ?? 2;
-        if ($kelas && $kelas->siswa_count >= $maxKapasitas) {
+        if ($kelas->siswa_count >= $maxKapasitas) {
             return response()->json([
                 'error' => "Kelas {$kelas->nama} sudah penuh (maksimal {$maxKapasitas} anak per guru)"
             ], 422);
         }
 
+        $programMap = [
+            'prg-001' => 'pra-membaca',
+            'prg-002' => 'level-1',
+            'prg-003' => 'level-2',
+            'prg-004' => 'level-3',
+            'prg-005' => 'lanjutan',
+        ];
+        $waiting->loadMissing('program');
+        $resolvedLevel = $waiting->program?->kode
+            ?? $programMap[$waiting->program_id]
+            ?? $pd->rekomendasi_level
+            ?? $programMap[$pd->program_diminati]
+            ?? $kelas->program?->kode
+            ?? 'pra-membaca';
+        $kelasLevel = $kelas->program?->kode ?? $programMap[$kelas->program_id] ?? null;
+
+        if ($kelasLevel && strtolower($resolvedLevel) !== strtolower($kelasLevel)) {
+            return response()->json([
+                'error' => "Program antrean ({$resolvedLevel}) tidak sesuai dengan program kelas {$kelas->nama} ({$kelasLevel}). Pilih kelas yang sesuai level."
+            ], 422);
+        }
+
         DB::beginTransaction();
         try {
-            $pd = $waiting->pendaftaran;
+            // Create parent account if not exists (cek email & no_wa agar tidak duplikat)
+            $normalizedEmail = strtolower(trim((string) $pd->email));
+            $cleanWa = trim((string) $pd->no_wa);
+            $hasValidWa = preg_match('/\d{6,}/', $cleanWa) === 1;
 
-            // Create parent account if not exists
-            $user = User::where('email', $pd->email)->first();
+            $user = User::whereRaw('LOWER(email) = ?', [$normalizedEmail])->first();
+            if ($user && $user->role !== 'orangtua') {
+                DB::rollBack();
+                return response()->json([
+                    'error' => "Email {$normalizedEmail} sudah digunakan oleh akun {$user->role}. Ubah email wali terlebih dahulu."
+                ], 422);
+            }
+
+            $isPlaceholderEmail = fn(string $e): bool => (bool) preg_match('/^wali\.[^@]+@ahe\.id$/i', $e);
+            $orangtua = null;
+            if (!$user && $hasValidWa) {
+                $candidateOrtu = Orangtua::where('no_wa', $cleanWa)->first();
+                if (
+                    $candidateOrtu
+                    && ($isPlaceholderEmail($normalizedEmail) || $isPlaceholderEmail((string) $candidateOrtu->email))
+                ) {
+                    $orangtua = $candidateOrtu;
+                    if ($orangtua->user_id) {
+                        $linkedUser = User::find($orangtua->user_id);
+                        if ($linkedUser && $linkedUser->role === 'orangtua') {
+                            $user = $linkedUser;
+                        }
+                    }
+                }
+            }
+
             $isNewUser = false;
             if (!$user) {
                 $isNewUser = true;
@@ -130,41 +227,34 @@ class WaitingListController extends Controller
                     'id' => 'usr-ortu-' . Str::random(8),
                     'name' => $pd->nama_ortu,
                     'nama' => $pd->nama_ortu,
-                    'email' => $pd->email,
+                    'email' => $normalizedEmail,
                     'password' => Hash::make('ortu123'),
                     'role' => 'orangtua',
                     'is_active' => true,
                     'password_reset_required' => true,
                 ]);
                 $user->assignRole('orangtua');
+            } elseif (!$user->is_active) {
+                $user->update(['is_active' => true]);
             }
 
-            $orangtua = Orangtua::where('user_id', $user->id)->first();
+            if (!$orangtua) {
+                $orangtua = Orangtua::where('user_id', $user->id)->first();
+            }
             if (!$orangtua) {
                 $orangtua = Orangtua::create([
                     'id' => 'ort-' . Str::random(8),
                     'user_id' => $user->id,
                     'nama' => $pd->nama_ortu,
                     'no_wa' => $pd->no_wa,
-                    'email' => $pd->email,
+                    'email' => $user->email,
                     'alamat' => $pd->alamat,
                     'hubungan' => $pd->hubungan_ortu ?? 'ibu',
                 ]);
             }
 
-            $programMap = [
-                'prg-001' => 'pra-membaca',
-                'prg-002' => 'level-1',
-                'prg-003' => 'level-2',
-                'prg-004' => 'level-3',
-                'prg-005' => 'lanjutan',
-            ];
-            $resolvedLevel = $programMap[$waiting->program_id]
-                ?? $programMap[$pd->program_diminati]
-                ?? $programMap[$kelas->program_id]
-                ?? 'pra-membaca';
-
-            // Create student
+            // Create student (level sudah diverifikasi sinkron dengan program kelas)
+            $tanggalMasuk = now()->toDateString();
             $siswa = Siswa::create([
                 'id' => 'sis-' . Str::random(8),
                 'orangtua_id' => $orangtua->id,
@@ -175,20 +265,73 @@ class WaitingListController extends Controller
                 'level_saat_ini' => $resolvedLevel,
                 'kelas_id' => $request->kelas_id,
                 'status' => 'aktif',
-                'tanggal_masuk' => now()->toDateString(),
+                'tanggal_masuk' => $tanggalMasuk,
+            ]);
+
+            \App\Models\RiwayatLevel::create([
+                'id' => 'rl-' . Str::random(8),
+                'siswa_id' => $siswa->id,
+                'level' => $resolvedLevel,
+                'tanggal_mulai' => $tanggalMasuk,
+                'status' => 'sedang',
+                'progress_persen' => 0,
             ]);
 
             $waiting->update(['status' => 'ditempatkan']);
-            $pd->update(['status' => 'diterima', 'siswa_id' => $siswa->id]);
+            $pdUpdates = ['status' => 'diterima', 'siswa_id' => $siswa->id];
+            if ($pd->tipe_pendaftaran === 'trial') {
+                $pdUpdates['status_trial'] = 'dikonversi';
+            }
+            $pd->update($pdUpdates);
+
+            // Tutup pendaftaran trial menggantung untuk anak yang sama jika ini reguler
+            if ($pd->tipe_pendaftaran === 'reguler') {
+                Pendaftaran::where('id', '!=', $pd->id)
+                    ->where('tipe_pendaftaran', 'trial')
+                    ->whereRaw('LOWER(nama_anak) = ?', [strtolower(trim((string) $pd->nama_anak))])
+                    ->where(function ($q) use ($pd) {
+                        $q->whereRaw('LOWER(email) = ?', [strtolower(trim((string) $pd->email))])
+                          ->orWhere('no_wa', trim((string) $pd->no_wa));
+                    })
+                    ->whereIn('status', ['menunggu', 'diproses', 'ditunda'])
+                    ->update([
+                        'status' => 'diterima',
+                        'status_trial' => 'dikonversi',
+                        'siswa_id' => $siswa->id,
+                    ]);
+            }
+
+            \App\Models\Notifikasi::kirim(
+                $user->id,
+                'Kursi Kelas Tersedia — Ananda Ditempatkan!',
+                "Ananda {$siswa->nama} dari antrean waiting list telah ditempatkan ke kelas {$kelas->nama}.",
+                'sukses',
+                '/dashboard'
+            );
+            if ($kelas->guru && $kelas->guru->user_id) {
+                \App\Models\Notifikasi::kirim(
+                    $kelas->guru->user_id,
+                    'Siswa Baru dari Waiting List',
+                    "Ananda {$siswa->nama} telah ditempatkan ke kelas {$kelas->nama}.",
+                    'info',
+                    '/tutor/siswa'
+                );
+            }
 
             LogAktivitas::catat($request->user()?->id, 'assign_waiting_list', "Menempatkan antrian {$waiting->id} ke kelas {$request->kelas_id}", $request->ip());
 
             DB::commit();
             $siswaData = $siswa->load(['kelas', 'orangtua'])->toArray();
-            $siswaData['akun_orangtua'] = $isNewUser ? [
+            $passwordLabel = $isNewUser
+                ? 'ortu123'
+                : (Hash::check('ortu123', $user->password)
+                    ? 'ortu123 (akun sudah terdaftar sebelumnya — password bawaan belum diganti)'
+                    : 'Password pribadi wali murid (gunakan tombol Reset Sandi di menu Data Orang Tua jika lupa)');
+            $siswaData['akun_orangtua'] = [
                 'email' => $user->email,
-                'password' => 'ortu123',
-            ] : null;
+                'password' => $passwordLabel,
+                'is_new_user' => $isNewUser,
+            ];
 
             return response()->json([
                 'success' => true,
@@ -201,14 +344,33 @@ class WaitingListController extends Controller
         }
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
-        $waiting = WaitingList::find($id);
+        $waiting = WaitingList::with('pendaftaran')->find($id);
         if (!$waiting) {
             return response()->json(['error' => 'Data tidak ditemukan'], 404);
         }
 
+        $pendaftaran = $waiting->pendaftaran;
         $waiting->delete();
+
+        // Kembalikan status pendaftaran dari 'ditunda' ke 'menunggu' jika belum diterima/ditolak
+        if ($pendaftaran && $pendaftaran->status === 'ditunda') {
+            $hasOtherActiveWl = WaitingList::where('pendaftaran_id', $pendaftaran->id)
+                ->where('status', 'menunggu')
+                ->exists();
+            if (!$hasOtherActiveWl) {
+                $pendaftaran->update(['status' => 'menunggu']);
+            }
+        }
+
+        LogAktivitas::catat(
+            $request->user()?->id,
+            'hapus_waiting_list',
+            "Menghapus antrean waiting list {$id}" . ($pendaftaran ? " ({$pendaftaran->nama_anak})" : ''),
+            $request->ip()
+        );
+
         return response()->json(['success' => true, 'message' => 'Antrian waiting list berhasil dihapus']);
     }
 }

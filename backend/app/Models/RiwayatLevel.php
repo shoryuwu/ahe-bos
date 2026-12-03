@@ -15,8 +15,8 @@ class RiwayatLevel extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'tanggal_mulai' => 'date',
-        'tanggal_selesai' => 'date',
+        'tanggal_mulai' => 'date:Y-m-d',
+        'tanggal_selesai' => 'date:Y-m-d',
         'progress_persen' => 'integer',
     ];
 

@@ -57,7 +57,7 @@ export default function TutorLayout({ children }: { children: React.ReactNode })
     loadUser();
   }, [router]);
 
-  if (loading) {
+  if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -75,8 +75,8 @@ export default function TutorLayout({ children }: { children: React.ReactNode })
         <DashboardHeader
           title="Portal Tutor AHE"
           subtitle="Pencatatan sesi belajar, absensi harian & perkembangan siswa"
-          userName={user?.nama || "Tutor AHE"}
-          userRole="tutor"
+          userName={user.nama || "Tutor AHE"}
+          userRole={user.role || "tutor"}
           showSidebarToggle={true}
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
         />

@@ -19,7 +19,8 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        $user = User::where('email', $request->email)->first();
+        $normalizedEmail = strtolower(trim((string) $request->email));
+        $user = User::whereRaw('LOWER(email) = ?', [$normalizedEmail])->first();
 
         if (!$user) {
             return response()->json([
@@ -29,7 +30,7 @@ class AuthController extends Controller
 
         // Check if locked
         if ($user->locked_until && Carbon::now()->lt(Carbon::parse($user->locked_until))) {
-            $diff = Carbon::now()->diffInMinutes(Carbon::parse($user->locked_until));
+            $diff = max(1, (int) ceil(Carbon::now()->diffInSeconds(Carbon::parse($user->locked_until)) / 60));
             return response()->json([
                 'error' => "Akun terkunci sementara karena 5x gagal login. Coba lagi dalam {$diff} menit atau hubungi admin."
             ], 423);

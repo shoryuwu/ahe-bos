@@ -88,6 +88,18 @@ class ProgramController extends Controller
             return response()->json(['error' => 'Program tidak ditemukan'], 404);
         }
 
+        // Cegah penghapusan program yang masih memiliki relasi aktif/historis (mencegah ON DELETE CASCADE wipe)
+        $hasKelas = \App\Models\Kelas::where('program_id', $program->id)->exists();
+        $hasModul = \App\Models\Modul::where('program_id', $program->id)->exists();
+        $hasWaiting = \App\Models\WaitingList::where('program_id', $program->id)->exists();
+        $hasPendaftaran = \App\Models\Pendaftaran::where('program_diminati', $program->id)->exists();
+
+        if ($hasKelas || $hasModul || $hasWaiting || $hasPendaftaran) {
+            return response()->json([
+                'error' => "Program {$program->nama} tidak dapat dihapus karena masih digunakan oleh data kelas, modul, pendaftaran, atau waiting list."
+            ], 422);
+        }
+
         $nama = $program->nama;
         $program->delete();
 

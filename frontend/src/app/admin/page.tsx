@@ -77,6 +77,7 @@ export default function AdminDashboard() {
 
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
+    setSearchQuery("");
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("tab", tabId);
@@ -130,8 +131,34 @@ export default function AdminDashboard() {
   // Modals & Forms
   const [acceptModalReg, setAcceptModalReg] = useState<any | null>(null);
   const [selectedClassIdForAccept, setSelectedClassIdForAccept] = useState("");
+  const [selectedLevelForAccept, setSelectedLevelForAccept] = useState("pra-membaca");
   const [acceptResult, setAcceptResult] = useState<any | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  // Trial Scheduling & Observation Modals
+  const [scheduleTrialModalReg, setScheduleTrialModalReg] = useState<any | null>(null);
+  const [trialScheduleResult, setTrialScheduleResult] = useState<{
+    nama_anak: string;
+    nama_ortu: string;
+    no_wa: string;
+    tanggal_trial: string;
+    jam_trial: string;
+    guru_nama: string;
+    akun_dibuat?: { email: string; password_default: string; is_new_user?: boolean };
+  } | null>(null);
+  const [trialScheduleForm, setTrialScheduleForm] = useState({
+    tanggal_trial: "",
+    jam_mulai: "09:00",
+    jam_selesai: "10:00",
+    guru_trial_id: "",
+    catatan_admin: "",
+  });
+  const [observeTrialModalReg, setObserveTrialModalReg] = useState<any | null>(null);
+  const [trialObserveForm, setTrialObserveForm] = useState({
+    status_trial: "selesai",
+    rekomendasi_level: "pra-membaca",
+    hasil_observasi_trial: "",
+  });
 
   // Waiting list credential result modal
   const [wlAcceptResult, setWlAcceptResult] = useState<{
@@ -157,12 +184,20 @@ export default function AdminDashboard() {
 
   // New Student Modal
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
+  const [offlineCreateResult, setOfflineCreateResult] = useState<{
+    nama: string;
+    akun_dibuat?: { email: string; password_default: string; is_new_user?: boolean };
+  } | null>(null);
+  const [newStudentParentMode, setNewStudentParentMode] = useState<"new" | "existing">("new");
+  const [existingParentSearch, setExistingParentSearch] = useState("");
   const [newStudentForm, setNewStudentForm] = useState({
     nama: "",
     tempat_lahir: "Balikpapan",
     tanggal_lahir: "",
     jenis_kelamin: "L",
+    level_saat_ini: "pra-membaca",
     kelas_id: "",
+    orangtua_id: "",
     nama_ortu: "",
     no_wa_ortu: "",
     email_ortu: "",
@@ -177,8 +212,13 @@ export default function AdminDashboard() {
     email: "",
     password: "",
     no_wa: "",
-    spesialisasi: "Metode Fonik AHE, Level Dasar",
+    spesialisasi: ["pra-membaca", "level-1"] as string[],
   });
+
+  // Approve Assessment Modal (mendukung pindah kelas sesuai level baru atau kelulusan)
+  const [approveAsesmenModal, setApproveAsesmenModal] = useState<any | null>(null);
+  const [approveAsesmenKelasId, setApproveAsesmenKelasId] = useState("");
+  const [approveAsesmenCatatan, setApproveAsesmenCatatan] = useState("");
 
   // New FAQ Form
   const [newFaqForm, setNewFaqForm] = useState({ pertanyaan: "", jawaban: "" });
@@ -190,6 +230,7 @@ export default function AdminDashboard() {
     usia_anak: "5 tahun",
     ulasan: "",
     rating: 5,
+    program: "Membaca AHE",
   });
 
   // Program list
@@ -426,31 +467,171 @@ export default function AdminDashboard() {
     loadAdminData();
   }, []);
 
-  // Handle Approve Registration
+  const PROG_ID_TO_SLUG: Record<string, string> = {
+    "prg-001": "pra-membaca",
+    "prg-002": "level-1",
+    "prg-003": "level-2",
+    "prg-004": "level-3",
+    "prg-005": "lanjutan",
+  };
+  const SLUG_TO_PROG_ID: Record<string, string> = {
+    "pra-membaca": "prg-001",
+    "level-1": "prg-002",
+    "level-2": "prg-003",
+    "level-3": "prg-004",
+    "lanjutan": "prg-005",
+  };
+
+  function getKelasLevelSlug(k: any): string {
+    return (
+      k?.program?.kode ||
+      (k?.program_id ? PROG_ID_TO_SLUG[k.program_id] : "") ||
+      ""
+    ).toLowerCase();
+  }
+
+  function isTutorSpecialist(g: any, levelSlug: string): boolean {
+    if (!levelSlug || !Array.isArray(g?.spesialisasi)) return false;
+    return g.spesialisasi.some((s: string) => String(s).toLowerCase() === levelSlug.toLowerCase());
+  }
+
+  function matchesTimePref(jamMulai?: string, pref?: string | string[], kelasNama?: string): boolean {
+    if (!pref) return false;
+    const prefText = (Array.isArray(pref) ? pref.join(" ") : pref).toLowerCase();
+    if (kelasNama && prefText.includes(kelasNama.toLowerCase())) {
+      return true;
+    }
+    if (!jamMulai) return false;
+    const hour = Number(String(jamMulai).split(":")[0]);
+    if (!Number.isFinite(hour)) return false;
+    if (prefText.includes("pagi") && hour < 12) return true;
+    if ((prefText.includes("siang") || prefText.includes("sore")) && hour >= 12) return true;
+    return false;
+  }
+
+  // Handle Approve Registration / Convert Trial to Regular
   async function handleApproveRegistration(e: React.FormEvent) {
     e.preventDefault();
     if (!acceptModalReg) return;
 
     setIsProcessing(true);
     try {
+      const isTrialConversion =
+        acceptModalReg.tipe_pendaftaran === "trial" ||
+        acceptModalReg.no_registrasi?.startsWith("TRL-");
+
       const res = await authFetch(`/api/pendaftaran/${acceptModalReg.id}/terima`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           kelas_id: selectedClassIdForAccept || undefined,
+          level: selectedLevelForAccept || undefined,
         }),
       });
 
       const json = await res.json();
       if (json.success) {
         setAcceptResult(json.data);
-        notify("success", "Pendaftaran berhasil diterima!");
+        notify(
+          "success",
+          isTrialConversion
+            ? "Peserta Trial berhasil dikonversi menjadi siswa reguler!"
+            : "Pendaftaran berhasil diterima!"
+        );
         loadAdminData();
       } else {
         notify("error", json.error || "Gagal menyetujui pendaftaran.");
       }
     } catch {
       notify("error", "Terjadi kesalahan sistem saat memproses approval.");
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  // Handle Schedule Trial Session
+  async function handleScheduleTrial(e: React.FormEvent) {
+    e.preventDefault();
+    if (!scheduleTrialModalReg) return;
+    if (
+      !trialScheduleForm.tanggal_trial ||
+      !trialScheduleForm.jam_mulai ||
+      !trialScheduleForm.jam_selesai ||
+      !trialScheduleForm.guru_trial_id
+    ) {
+      notify("error", "Tanggal, jam mulai, jam selesai, dan tutor sesi trial wajib diisi.");
+      return;
+    }
+    if (trialScheduleForm.jam_selesai <= trialScheduleForm.jam_mulai) {
+      notify("error", "Jam selesai harus lebih akhir daripada jam mulai.");
+      return;
+    }
+
+    const formattedJamTrial = `${trialScheduleForm.jam_mulai} - ${trialScheduleForm.jam_selesai}`;
+
+    setIsProcessing(true);
+    try {
+      const res = await authFetch(`/api/pendaftaran/${scheduleTrialModalReg.id}/jadwal-trial`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tanggal_trial: trialScheduleForm.tanggal_trial,
+          jam_trial: formattedJamTrial,
+          guru_trial_id: trialScheduleForm.guru_trial_id,
+          catatan_admin: trialScheduleForm.catatan_admin,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        notify("success", `Jadwal Kelas Trial & akun portal untuk ${scheduleTrialModalReg.nama_anak} berhasil disiapkan!`);
+        const chosenTutor = guruList.find((g) => g.id === trialScheduleForm.guru_trial_id);
+        setTrialScheduleResult({
+          nama_anak: scheduleTrialModalReg.nama_anak,
+          nama_ortu: scheduleTrialModalReg.nama_ortu || "Bapak/Ibu",
+          no_wa: scheduleTrialModalReg.no_wa_ortu || scheduleTrialModalReg.no_wa || "",
+          tanggal_trial: trialScheduleForm.tanggal_trial,
+          jam_trial: formattedJamTrial,
+          guru_nama: chosenTutor?.nama || json.data?.guru_trial_nama || "Tutor AHE",
+          akun_dibuat: json.akun_dibuat,
+        });
+        loadAdminData();
+      } else {
+        notify("error", json.error || "Gagal menyimpan jadwal kelas trial.");
+      }
+    } catch {
+      notify("error", "Terjadi kesalahan saat menjadwalkan trial.");
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  // Handle Record Trial Observation & Initial Placement Level
+  async function handleObserveTrial(e: React.FormEvent) {
+    e.preventDefault();
+    if (!observeTrialModalReg) return;
+
+    setIsProcessing(true);
+    try {
+      const res = await authFetch(`/api/pendaftaran/${observeTrialModalReg.id}/observasi-trial`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(trialObserveForm),
+      });
+      const json = await res.json();
+      if (json.success) {
+        notify(
+          "success",
+          trialObserveForm.status_trial === "selesai"
+            ? `Observasi & asesmen awal ${observeTrialModalReg.nama_anak} tersimpan. Siap dikonversi ke reguler!`
+            : `Status ketidakhadiran trial ${observeTrialModalReg.nama_anak} dicatat.`
+        );
+        setObserveTrialModalReg(null);
+        loadAdminData();
+      } else {
+        notify("error", json.error || "Gagal menyimpan hasil observasi trial.");
+      }
+    } catch {
+      notify("error", "Terjadi kesalahan saat menyimpan observasi trial.");
     } finally {
       setIsProcessing(false);
     }
@@ -530,37 +711,81 @@ export default function AdminDashboard() {
   async function handleCreateStudent(e: React.FormEvent) {
     e.preventDefault();
     if (!newStudentForm.nama || !newStudentForm.tanggal_lahir) {
-      notify("error", "Nama dan tanggal lahir siswa wajib diisi.");
+      notify("error", "Nama anak dan tanggal lahir wajib diisi.");
       return;
     }
+    if (newStudentParentMode === "existing" && !newStudentForm.orangtua_id) {
+      notify("error", "Silakan pilih orang tua/wali yang sudah terdaftar.");
+      return;
+    }
+    if (newStudentParentMode === "new" && !newStudentForm.nama_ortu.trim()) {
+      notify("error", "Nama lengkap wali wajib diisi.");
+      return;
+    }
+
+    const payload =
+      newStudentParentMode === "existing"
+        ? {
+            nama: newStudentForm.nama,
+            tempat_lahir: newStudentForm.tempat_lahir,
+            tanggal_lahir: newStudentForm.tanggal_lahir,
+            jenis_kelamin: newStudentForm.jenis_kelamin,
+            level_saat_ini: newStudentForm.level_saat_ini,
+            kelas_id: newStudentForm.kelas_id || undefined,
+            orangtua_id: newStudentForm.orangtua_id,
+          }
+        : {
+            nama: newStudentForm.nama,
+            tempat_lahir: newStudentForm.tempat_lahir,
+            tanggal_lahir: newStudentForm.tanggal_lahir,
+            jenis_kelamin: newStudentForm.jenis_kelamin,
+            level_saat_ini: newStudentForm.level_saat_ini,
+            kelas_id: newStudentForm.kelas_id || undefined,
+            nama_ortu: newStudentForm.nama_ortu,
+            no_wa_ortu: newStudentForm.no_wa_ortu,
+            email_ortu: newStudentForm.email_ortu || undefined,
+            alamat_ortu: newStudentForm.alamat_ortu,
+            hubungan_ortu: newStudentForm.hubungan_ortu,
+          };
 
     setIsProcessing(true);
     try {
       const res = await authFetch("/api/siswa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newStudentForm),
+        body: JSON.stringify(payload),
       });
 
       const json = await res.json();
       if (json.success) {
         notify("success", `Siswa ${json.data.nama} berhasil ditambahkan!`);
-        setShowAddStudentModal(false);
+        setNewStudentParentMode("new");
+        setExistingParentSearch("");
         setNewStudentForm({
           nama: "",
           tempat_lahir: "Balikpapan",
           tanggal_lahir: "",
           jenis_kelamin: "L",
+          level_saat_ini: "pra-membaca",
           kelas_id: "",
+          orangtua_id: "",
           nama_ortu: "",
           no_wa_ortu: "",
           email_ortu: "",
           alamat_ortu: "",
           hubungan_ortu: "ibu",
         });
+        if (json.akun_dibuat) {
+          setOfflineCreateResult({
+            nama: json.data.nama,
+            akun_dibuat: json.akun_dibuat,
+          });
+        } else {
+          setShowAddStudentModal(false);
+        }
         loadAdminData();
       } else {
-        notify("error", json.error || "Gagal menambah siswa.");
+        notify("error", json.error || json.message || "Gagal menambah siswa.");
       }
     } catch {
       notify("error", "Terjadi kesalahan server.");
@@ -611,10 +836,20 @@ export default function AdminDashboard() {
 
     setIsProcessing(true);
     try {
+      const spesialisasiArr = Array.isArray(newTeacherForm.spesialisasi)
+        ? newTeacherForm.spesialisasi
+        : String(newTeacherForm.spesialisasi || "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+
       const res = await authFetch("/api/guru", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newTeacherForm),
+        body: JSON.stringify({
+          ...newTeacherForm,
+          spesialisasi: spesialisasiArr,
+        }),
       });
 
       const json = await res.json();
@@ -626,7 +861,7 @@ export default function AdminDashboard() {
           email: "",
           password: "",
           no_wa: "",
-          spesialisasi: "Metode Fonik AHE, Level Dasar",
+          spesialisasi: ["pra-membaca", "level-1"],
         });
         loadAdminData();
       } else {
@@ -777,6 +1012,14 @@ export default function AdminDashboard() {
       notify("error", "Nama kelas dan tutor pengajar wajib dipilih.");
       return;
     }
+    if (!Array.isArray(addClassForm.jadwal_hari) || addClassForm.jadwal_hari.length === 0) {
+      notify("error", "Pilih minimal 1 hari pertemuan untuk kelas ini.");
+      return;
+    }
+    if (addClassForm.jam_selesai <= addClassForm.jam_mulai) {
+      notify("error", "Jam selesai harus lebih akhir daripada jam mulai.");
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await authFetch("/api/kelas", {
@@ -826,6 +1069,14 @@ export default function AdminDashboard() {
   async function handleSaveEditClass(e: React.FormEvent) {
     e.preventDefault();
     if (!editClassModal) return;
+    if (!Array.isArray(editClassForm.jadwal_hari) || editClassForm.jadwal_hari.length === 0) {
+      notify("error", "Pilih minimal 1 hari pertemuan untuk kelas ini.");
+      return;
+    }
+    if (editClassForm.jam_selesai <= editClassForm.jam_mulai) {
+      notify("error", "Jam selesai harus lebih akhir daripada jam mulai.");
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await authFetch(`/api/kelas/${editClassModal.id}`, {
@@ -986,9 +1237,9 @@ export default function AdminDashboard() {
 
         // Show credential modal same as normal acceptance
         setWlAcceptResult({
-          nama_anak: json.data.nama_anak || "-",
-          nama_ortu: json.data.nama_ortu || "-",
-          no_wa_ortu: json.data.no_wa_ortu || "",
+          nama_anak: json.data.nama || json.data.nama_anak || assignWaitingListModal.pendaftaran?.nama_anak || "-",
+          nama_ortu: json.data.orangtua?.nama || json.data.nama_ortu || assignWaitingListModal.pendaftaran?.nama_ortu || "-",
+          no_wa_ortu: json.data.orangtua?.no_wa || json.data.no_wa_ortu || assignWaitingListModal.pendaftaran?.no_wa_ortu || "",
           kelas_nama: json.data.kelas?.nama || "",
           akun: json.data.akun_orangtua || null,
         });
@@ -1028,14 +1279,25 @@ export default function AdminDashboard() {
   }
 
   function handleAddToWaitingList(pendaftaran: any) {
-    const relevantClasses = kelasList.filter((k) => k.status === "aktif");
+    const targetSlug =
+      pendaftaran.rekomendasi_level ||
+      (pendaftaran.program_diminati ? PROG_ID_TO_SLUG[pendaftaran.program_diminati] : "") ||
+      "pra-membaca";
+    const targetProgramId =
+      (pendaftaran.rekomendasi_level && SLUG_TO_PROG_ID[pendaftaran.rekomendasi_level]) ||
+      pendaftaran.program_diminati ||
+      "prg-001";
+
+    const relevantClasses = kelasList.filter(
+      (k) => k.status !== "nonaktif" && getKelasLevelSlug(k) === targetSlug
+    );
     const hasSeats = relevantClasses.some((k) => (k.siswa_count || 0) < (k.kapasitas || 2));
 
     setDialogModal({
       title: "Masukkan ke Antrean Waiting List",
       message: hasSeats
-        ? `Perhatian: Masih ada rombel kelas yang memiliki kuota tersedia. Apakah Anda yakin tetap ingin memasukkan ${pendaftaran.nama_anak} ke antrean Waiting List?`
-        : `Seluruh rombel kelas aktif saat ini telah penuh (2/2 siswa). Masukkan ${pendaftaran.nama_anak} ke antrean Waiting List?`,
+        ? `Perhatian: Masih ada rombel kelas level ${targetSlug.replace("-", " ").toUpperCase()} yang memiliki kuota tersedia. Apakah Anda yakin tetap ingin memasukkan ${pendaftaran.nama_anak} ke antrean Waiting List?`
+        : `Belum ada kursi tersedia untuk level ${targetSlug.replace("-", " ").toUpperCase()} (penuh 2/2 atau kelas belum dibuka). Masukkan ${pendaftaran.nama_anak} ke antrean Waiting List?`,
       variant: "warning",
       confirmText: "Ya, Masukkan ke Waiting List",
       onConfirm: async () => {
@@ -1046,8 +1308,10 @@ export default function AdminDashboard() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               pendaftaran_id: pendaftaran.id,
-              program_id: pendaftaran.program_diminati || "prg-001",
-              preferensi_jadwal: pendaftaran.preferensi_jadwal || "fleksibel",
+              program_id: targetProgramId,
+              preferensi_jadwal: Array.isArray(pendaftaran.preferensi_jadwal)
+                ? pendaftaran.preferensi_jadwal.join(", ")
+                : pendaftaran.preferensi_jadwal || "fleksibel",
               catatan: "Menunggu pembukaan kuota kelas baru",
             }),
           });
@@ -1067,11 +1331,16 @@ export default function AdminDashboard() {
     });
   }
 
-  // Handle Transfer Class (Pindah Jadwal)
+  // Handle Transfer Class (Pindah Jadwal) — hanya kelas selevel yang aktif & punya kursi
   function openTransferClass(siswa: any) {
     setTransferClassModal(siswa);
+    const siswaLevel = String(siswa.level_saat_ini || "").toLowerCase().replace(/\s+/g, "-");
     const available = kelasList.filter(
-      (k) => k.id !== siswa.kelas_id && (k.siswa_count || 0) < k.kapasitas
+      (k) =>
+        k.status !== "nonaktif" &&
+        k.id !== siswa.kelas_id &&
+        (k.siswa_count || 0) < (k.kapasitas || 2) &&
+        (!siswaLevel || getKelasLevelSlug(k) === siswaLevel)
     );
     setTransferClassForm({
       ke_kelas_id: available[0]?.id || "",
@@ -1233,25 +1502,80 @@ export default function AdminDashboard() {
     });
   }
 
-  // Handle Approve Assessment Level
+  // Handle Approve Assessment Level (buka modal persetujuan dengan opsi pindah kelas sesuai level baru)
   function handleApproveAssessment(id: string) {
+    const asm = asesmenList.find((a) => a.id === id);
+    if (!asm) return;
+    const keLevel = String(asm.ke_level || "").toLowerCase();
+    const eligibleNextClasses =
+      keLevel === "lulus"
+        ? []
+        : kelasList.filter(
+            (k) =>
+              k.status !== "nonaktif" &&
+              getKelasLevelSlug(k) === keLevel &&
+              (k.siswa_count || 0) < (k.kapasitas || 2)
+          );
+    const currentGuruId = asm.guru_id || asm.guru?.id;
+    const preferred =
+      eligibleNextClasses.find((k) => k.guru_id === currentGuruId) ||
+      eligibleNextClasses[0];
+    setApproveAsesmenModal(asm);
+    setApproveAsesmenKelasId(preferred?.id || "");
+    setApproveAsesmenCatatan("");
+  }
+
+  async function handleConfirmApproveAssessment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!approveAsesmenModal) return;
+    setIsProcessing(true);
+    try {
+      const res = await authFetch(`/api/asesmen/${approveAsesmenModal.id}/approve`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ke_kelas_id: approveAsesmenKelasId || undefined,
+          catatan: approveAsesmenCatatan.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        notify("success", json.message || "Kenaikan level berhasil disetujui!");
+        setApproveAsesmenModal(null);
+        loadAdminData();
+      } else {
+        notify("error", json.error || "Gagal menyetujui kenaikan level.");
+      }
+    } catch {
+      notify("error", "Terjadi kesalahan server.");
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  // Handle Reject Assessment Level
+  function handleRejectAssessment(id: string) {
+    setDialogInputValue("");
     setDialogModal({
-      title: "Setujui Kenaikan Jenjang Membaca",
-      message: "Setujui kenaikan jenjang membaca siswa ini? Badge kelulusan, sertifikat, dan riwayat level baru akan otomatis diterbitkan.",
-      variant: "success",
-      confirmText: "Ya, Setujui Kenaikan Level",
-      onConfirm: async () => {
+      title: "Tolak Pengajuan Kenaikan Level",
+      message: "Masukkan alasan penolakan / catatan penguatan untuk tutor penguji:",
+      variant: "danger",
+      confirmText: "Tolak Pengajuan",
+      inputLabel: "Catatan Penolakan / Penguatan",
+      inputPlaceholder: "Misal: Perlu pemantapan membaca suku kata tertutup terlebih dahulu...",
+      onConfirm: async (alasan) => {
         try {
-          const res = await authFetch(`/api/asesmen/${id}/approve`, {
+          const res = await authFetch(`/api/asesmen/${id}/reject`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ alasan: alasan || "Belum memenuhi kriteria kelulusan" }),
           });
           const json = await res.json();
           if (json.success) {
-            notify("success", "Kenaikan level berhasil disetujui!");
+            notify("success", "Pengajuan asesmen ditolak dan notifikasi dikirim ke Tutor.");
             loadAdminData();
           } else {
-            notify("error", json.error || "Gagal menyetujui kenaikan level.");
+            notify("error", json.error || "Gagal menolak pengajuan asesmen.");
           }
         } catch {
           notify("error", "Terjadi kesalahan server.");
@@ -1366,6 +1690,50 @@ export default function AdminDashboard() {
     }
   }
 
+  // Handle Toggle FAQ Aktif
+  async function handleToggleFaq(id: string, currentAktif: boolean) {
+    try {
+      const res = await authFetch(`/api/faq/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_aktif: !currentAktif }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        notify("success", `Status tampil FAQ diperbarui.`);
+        loadAdminData();
+      } else {
+        notify("error", json.error || "Gagal memperbarui status FAQ.");
+      }
+    } catch {
+      notify("error", "Terjadi kesalahan server.");
+    }
+  }
+
+  // Handle Update FAQ
+  async function handleUpdateFaq(id: string, pertanyaan: string, jawaban: string) {
+    if (!pertanyaan.trim() || !jawaban.trim()) return;
+    setIsProcessing(true);
+    try {
+      const res = await authFetch(`/api/faq/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pertanyaan: pertanyaan.trim(), jawaban: jawaban.trim() }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        notify("success", "FAQ berhasil diperbarui!");
+        loadAdminData();
+      } else {
+        notify("error", json.error || "Gagal memperbarui FAQ.");
+      }
+    } catch {
+      notify("error", "Terjadi kesalahan server.");
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
   // Handle Delete FAQ
   function handleDeleteFaq(id: string) {
     setDialogModal({
@@ -1409,6 +1777,7 @@ export default function AdminDashboard() {
           usia_anak: "5 tahun",
           ulasan: "",
           rating: 5,
+          program: "Membaca AHE",
         });
         loadAdminData();
       } else {
@@ -1613,20 +1982,22 @@ export default function AdminDashboard() {
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
         />
 
-        {/* Feedback Alert Toast */}
+        {/* Feedback Alert Toast — fixed z-[100] agar selalu tampil jelas di atas semua popup/modal */}
         {feedback && (
-          <div className="px-6 pt-4">
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-xl animate-in fade-in slide-in-from-top-2">
             <div
-              className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs ${
+              role="alert"
+              className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between gap-3 shadow-xl border ${
                 feedback.type === "success"
-                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                  : "bg-rose-50 text-rose-800 border border-rose-200"
+                  ? "bg-emerald-50 text-emerald-900 border-emerald-300"
+                  : "bg-rose-50 text-rose-900 border-rose-300"
               }`}
             >
-              <span>{feedback.text}</span>
+              <span className="leading-relaxed">{feedback.text}</span>
               <button
+                type="button"
                 onClick={() => setFeedback(null)}
-                className="text-xs font-bold underline cursor-pointer ml-4"
+                className="text-xs font-bold underline cursor-pointer shrink-0 px-2 py-0.5 rounded-lg hover:bg-black/5"
               >
                 Tutup
               </button>
@@ -1673,18 +2044,80 @@ export default function AdminDashboard() {
                   setPendaftaranSubtab={setPendaftaranSubtab}
                   onOpenAcceptModal={(p) => {
                     setAcceptModalReg(p);
-                    const matchingClass = kelasList.find(
+                    const initialLevel =
+                      p.rekomendasi_level ||
+                      (p.program_diminati ? PROG_ID_TO_SLUG[p.program_diminati] : undefined) ||
+                      "pra-membaca";
+                    setSelectedLevelForAccept(initialLevel);
+
+                    const matchingAvailable = kelasList.filter(
                       (k) =>
-                        k.program_id === p.program_diminati &&
-                        (k.siswa_count ?? 0) < (k.kapasitas || 2)
-                    ) || kelasList.find((k) => k.program_id === p.program_diminati) || kelasList[0];
-                    setSelectedClassIdForAccept(matchingClass?.id || "");
+                        getKelasLevelSlug(k) === initialLevel &&
+                        (k.siswa_count ?? 0) < (k.kapasitas || 2) &&
+                        k.status !== "nonaktif"
+                    );
+                    const bestClass =
+                      (p.kelas_pilihan_id
+                        ? matchingAvailable.find((k) => k.id === p.kelas_pilihan_id)
+                        : undefined) ||
+                      matchingAvailable.find((k) => matchesTimePref(k.jam_mulai, p.preferensi_jadwal, k.nama)) ||
+                      matchingAvailable[0];
+                    setSelectedClassIdForAccept(bestClass?.id || "");
+                  }}
+                  onOpenScheduleTrialModal={(p) => {
+                    setTrialScheduleResult(null);
+                    setScheduleTrialModalReg(p);
+                    const parts = String(p.jam_trial || "").split("-").map((s) => s.trim());
+                    const parsedMulai = /^\d{2}:\d{2}$/.test(parts[0] || "") ? parts[0] : "09:00";
+                    const parsedSelesai = /^\d{2}:\d{2}$/.test(parts[1] || "") ? parts[1] : "10:00";
+                    const targetSlug = p.program_diminati ? PROG_ID_TO_SLUG[p.program_diminati] || "" : "";
+                    const activeGurus = guruList.filter((g) => g.is_active !== false);
+                    const specialistGurus = activeGurus.filter((g) => isTutorSpecialist(g, targetSlug));
+                    const existingIsSpecialist =
+                      p.guru_trial_id && specialistGurus.some((g) => g.id === p.guru_trial_id);
+                    const defaultGuruId = existingIsSpecialist
+                      ? p.guru_trial_id
+                      : specialistGurus[0]?.id || p.guru_trial_id || activeGurus[0]?.id || "";
+                    setTrialScheduleForm({
+                      tanggal_trial: p.tanggal_trial
+                        ? String(p.tanggal_trial).slice(0, 10)
+                        : new Date().toISOString().slice(0, 10),
+                      jam_mulai: parsedMulai,
+                      jam_selesai: parsedSelesai,
+                      guru_trial_id: defaultGuruId,
+                      catatan_admin: p.catatan_admin || "",
+                    });
+                  }}
+                  onOpenObserveTrialModal={(p) => {
+                    setObserveTrialModalReg(p);
+                    const progMap: Record<string, string> = {
+                      "prg-001": "pra-membaca",
+                      "prg-002": "level-1",
+                      "prg-003": "level-2",
+                      "prg-004": "level-3",
+                      "prg-005": "lanjutan",
+                    };
+                    setTrialObserveForm({
+                      status_trial: p.status_trial === "tidak_hadir" ? "tidak_hadir" : "selesai",
+                      rekomendasi_level:
+                        p.rekomendasi_level ||
+                        (p.program_diminati ? progMap[p.program_diminati] : undefined) ||
+                        "pra-membaca",
+                      hasil_observasi_trial: p.hasil_observasi_trial || "",
+                    });
                   }}
                   onAddToWaitingList={handleAddToWaitingList}
                   onRejectRegistration={handleRejectRegistration}
                   onOpenAssignWaitingListModal={(w) => {
                     setAssignWaitingListModal(w);
-                    setSelectedClassForWlAssign(kelasList[0]?.id || "");
+                    const targetSlug = (w.program as any)?.kode || ((w as any).program_id ? PROG_ID_TO_SLUG[(w as any).program_id] : "");
+                    const available = kelasList.find(
+                      (k) =>
+                        (!targetSlug || getKelasLevelSlug(k) === targetSlug) &&
+                        (k.siswa_count ?? 0) < (k.kapasitas || 2) &&
+                        k.status !== "nonaktif"
+                    );
+                    setSelectedClassForWlAssign(available?.id || "");
                   }}
                   onDeleteWaitingList={handleDeleteWaitingList}
                 />
@@ -1719,6 +2152,7 @@ export default function AdminDashboard() {
                   searchQuery={searchQuery}
                   setSearchQuery={setSearchQuery}
                   onOpenEditParent={openEditParent}
+                  onResetParentPassword={handleResetParentPassword}
                 />
               )}
 
@@ -1770,7 +2204,9 @@ export default function AdminDashboard() {
                   onViewSessionDetail={handleViewSessionDetail}
                   onOpenSubstituteModal={(s) => {
                     setSubstituteModalSesi(s);
-                    setSelectedPenggantiId(guruList[0]?.id || "");
+                    const mainGuruId = (s as any).guru_id || (s as any).guru?.id;
+                    const firstSub = guruList.find((g) => g.is_active !== false && g.id !== mainGuruId);
+                    setSelectedPenggantiId(firstSub?.id || "");
                   }}
                   onOpenCancelModal={(s) => {
                     setCancelModalSesi(s);
@@ -1786,6 +2222,7 @@ export default function AdminDashboard() {
                 <KenaikanLevelTab
                   asesmenList={asesmenList}
                   onApproveAssessment={handleApproveAssessment}
+                  onRejectAssessment={handleRejectAssessment}
                 />
               )}
 
@@ -1841,6 +2278,8 @@ export default function AdminDashboard() {
                   newFaqForm={newFaqForm}
                   setNewFaqForm={setNewFaqForm}
                   handleCreateFaq={handleCreateFaq}
+                  handleToggleFaq={handleToggleFaq}
+                  handleUpdateFaq={handleUpdateFaq}
                   handleDeleteFaq={handleDeleteFaq}
                   testimoniList={testimoniList}
                   newTestiForm={newTestiForm}
@@ -1869,8 +2308,9 @@ export default function AdminDashboard() {
                   Pendaftaran Resmi Diterima!
                 </h3>
                 <p className="text-xs text-slate-600">
-                  Siswa telah aktif dan akun orang tua telah otomatis dibuat. Kredensial dapat
-                  diberikan kepada wali murid:
+                  {acceptResult.akun_dibuat?.is_new_user === false
+                    ? "Siswa telah aktif dan terhubung ke akun portal orang tua yang sudah terdaftar sebelumnya:"
+                    : "Siswa telah aktif dan akun orang tua baru telah otomatis dibuat. Kredensial dapat diberikan kepada wali murid:"}
                 </p>
 
                 {acceptResult.akun_dibuat && (
@@ -1884,76 +2324,715 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
-                <button
-                  onClick={() => {
-                    setAcceptModalReg(null);
-                    setAcceptResult(null);
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs cursor-pointer"
-                >
-                  Tutup
-                </button>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  {acceptResult.akun_dibuat && (acceptModalReg.no_wa_ortu || acceptModalReg.no_wa) && (
+                    <a
+                      href={`https://wa.me/${String(acceptModalReg.no_wa_ortu || acceptModalReg.no_wa || "").replace(/[^0-9]/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(
+                        `Assalamu'alaikum Bapak/Ibu ${acceptModalReg.nama_ortu}, selamat! Pendaftaran ananda ${acceptModalReg.nama_anak} di AHE Karang Joang telah resmi diterima.\n\nAkses Portal Orang Tua:\nLink: ${typeof window !== "undefined" ? window.location.origin : ""}/login\nEmail: ${acceptResult.akun_dibuat.email}\nPassword: ${acceptResult.akun_dibuat.password_default}`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs text-center"
+                    >
+                      Kirim via WhatsApp
+                    </a>
+                  )}
+                  <button
+                    onClick={() => {
+                      setAcceptModalReg(null);
+                      setAcceptResult(null);
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleApproveRegistration} className="space-y-4">
                 <h3 className="text-base font-bold text-slate-900">
-                  Terima Pendaftaran Siswa
+                  {acceptModalReg.tipe_pendaftaran === "trial"
+                    ? "Konversi Peserta Trial ke Siswa Reguler"
+                    : "Terima Pendaftaran Siswa"}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Pilih kelompok kelas untuk calon siswa:{" "}
+                  Pilih level awal dan kelompok kelas untuk:{" "}
                   <strong>{acceptModalReg.nama_anak}</strong>
                 </p>
-                <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-100 text-xs text-purple-900">
-                  Program / Level Diminati Saat Daftar:{" "}
-                  <strong>
-                    {acceptModalReg.program_nama ||
-                      acceptModalReg.program?.nama ||
-                      acceptModalReg.program_diminati ||
-                      "-"}
-                  </strong>
+                <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-100 text-xs text-purple-900 space-y-1">
+                  <div>
+                    Program Diminati Saat Daftar:{" "}
+                    <strong>
+                      {acceptModalReg.program_nama ||
+                        acceptModalReg.program?.nama ||
+                        acceptModalReg.program_diminati ||
+                        "-"}
+                    </strong>
+                    {acceptModalReg.preferensi_jadwal && (
+                      <span className="ml-1.5 text-[10px] font-bold uppercase bg-white/80 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded-md">
+                        Preferensi: {Array.isArray(acceptModalReg.preferensi_jadwal) ? acceptModalReg.preferensi_jadwal.join(", ") : acceptModalReg.preferensi_jadwal}
+                      </span>
+                    )}
+                  </div>
+                  {acceptModalReg.catatan_khusus && (
+                    <div className="text-[11px] text-slate-700">
+                      <strong>Pengalaman Awal:</strong> {acceptModalReg.catatan_khusus}
+                    </div>
+                  )}
+                  {acceptModalReg.rekomendasi_level && (
+                    <div className="text-teal-800">
+                      Rekomendasi Hasil Observasi Trial:{" "}
+                      <strong className="uppercase">{acceptModalReg.rekomendasi_level}</strong>
+                    </div>
+                  )}
+                  {acceptModalReg.hasil_observasi_trial && (
+                    <div className="text-[11px] text-slate-700 italic">
+                      &ldquo;{acceptModalReg.hasil_observasi_trial}&rdquo;
+                    </div>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Pilih Kelas Belajar
-                  </label>
-                  <select
-                    value={selectedClassIdForAccept}
-                    onChange={(e) => setSelectedClassIdForAccept(e.target.value)}
-                    className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    {kelasList.map((k) => {
-                      const terisi = k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.length : 0);
-                      const kap = k.kapasitas || 2;
-                      const tutorNama = k.guru_nama || k.guru?.nama || "-";
-                      const isMatch = k.program_id === acceptModalReg.program_diminati;
-                      return (
-                        <option key={k.id} value={k.id}>
-                          {isMatch ? "★ " : ""}{k.nama} ({terisi}/{kap} Siswa){terisi >= kap ? " [PENUH]" : ""} &bull; Tutor: {tutorNama}{isMatch ? " (Sesuai Level)" : ""}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                {(() => {
+                  const classesForLevel = kelasList.filter(
+                    (k) => getKelasLevelSlug(k) === selectedLevelForAccept
+                  );
+                  const availableForLevel = classesForLevel.filter(
+                    (k) =>
+                      (k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.length : 0)) < (k.kapasitas || 2) &&
+                      k.status !== "nonaktif"
+                  );
 
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setAcceptModalReg(null)}
-                    className="px-4 py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isProcessing}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer"
-                  >
-                    {isProcessing ? "Memproses..." : "Konfirmasi Terima & Buat Akun"}
-                  </button>
-                </div>
+                  return (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Penempatan Level Awal
+                        </label>
+                        <select
+                          value={selectedLevelForAccept}
+                          onChange={(e) => {
+                            const newLvl = e.target.value;
+                            setSelectedLevelForAccept(newLvl);
+                            const avail = kelasList.filter(
+                              (k) =>
+                                getKelasLevelSlug(k) === newLvl &&
+                                (k.siswa_count ?? 0) < (k.kapasitas || 2) &&
+                                k.status !== "nonaktif"
+                            );
+                            const best =
+                              (acceptModalReg.kelas_pilihan_id
+                                ? avail.find((k) => k.id === acceptModalReg.kelas_pilihan_id)
+                                : undefined) ||
+                              avail.find((k) =>
+                                matchesTimePref(k.jam_mulai, acceptModalReg.preferensi_jadwal, k.nama)
+                              ) ||
+                              avail[0];
+                            setSelectedClassIdForAccept(best?.id || "");
+                          }}
+                          className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                        >
+                          <option value="pra-membaca">Pra Membaca</option>
+                          <option value="level-1">Level 1</option>
+                          <option value="level-2">Level 2</option>
+                          <option value="level-3">Level 3</option>
+                          <option value="lanjutan">Lanjutan</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Pilih Kelas Belajar (Khusus Level {selectedLevelForAccept.replace("-", " ").toUpperCase()})
+                        </label>
+                        {availableForLevel.length > 0 ? (
+                          <select
+                            required
+                            value={selectedClassIdForAccept}
+                            onChange={(e) => setSelectedClassIdForAccept(e.target.value)}
+                            className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                          >
+                            {classesForLevel.map((k) => {
+                              const terisi = k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.length : 0);
+                              const kap = k.kapasitas || 2;
+                              const tutorNama = k.guru_nama || k.guru?.nama || "-";
+                              const isTimeMatch = matchesTimePref(k.jam_mulai, acceptModalReg.preferensi_jadwal, k.nama);
+                              const isDisabled = terisi >= kap || k.status === "nonaktif";
+                              return (
+                                <option key={k.id} value={k.id} disabled={isDisabled}>
+                                  {isTimeMatch && !isDisabled ? "★ " : ""}{k.nama} ({terisi}/{kap} Siswa)
+                                  {k.status === "nonaktif" ? " [NONAKTIF]" : terisi >= kap ? " [PENUH]" : ""} &bull; Tutor: {tutorNama}
+                                  {isTimeMatch && !isDisabled ? " (Cocok Waktu)" : ""}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
+                            <p className="leading-relaxed">
+                              Belum ada kelas tersedia (atau semua penuh 2/2) untuk level{" "}
+                              <strong className="uppercase">{selectedLevelForAccept.replace("-", " ")}</strong>.
+                              Anak tidak dapat dimasukkan ke kelas level lain agar kurikulum tetap sesuai.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const progId = SLUG_TO_PROG_ID[selectedLevelForAccept] || "prg-001";
+                                  const specialist = guruList.find(
+                                    (g) => g.is_active !== false && isTutorSpecialist(g, selectedLevelForAccept)
+                                  );
+                                  setAcceptModalReg(null);
+                                  setAddClassForm({
+                                    ...addClassForm,
+                                    program_id: progId,
+                                    guru_id: specialist?.id || addClassForm.guru_id,
+                                  });
+                                  handleTabChange("kelas");
+                                  setShowAddClassModal(true);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] cursor-pointer"
+                              >
+                                + Buat Kelas {selectedLevelForAccept.replace("-", " ").toUpperCase()}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const target = acceptModalReg;
+                                  setAcceptModalReg(null);
+                                  handleAddToWaitingList(target);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                              >
+                                Masukkan ke Waiting List
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setAcceptModalReg(null)}
+                          className="px-4 py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isProcessing || !selectedClassIdForAccept || availableForLevel.length === 0}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm cursor-pointer"
+                        >
+                          {isProcessing ? "Memproses..." : "Konfirmasi Terima & Buat Akun"}
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Jadwalkan Sesi Kelas Trial */}
+      {scheduleTrialModalReg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            {trialScheduleResult ? (
+              <div className="text-center py-2 space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-violet-100 text-violet-700 mx-auto flex items-center justify-center">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">
+                    Jadwal Trial & Akun Portal Siap!
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Sesi trial <strong>{trialScheduleResult.nama_anak}</strong> dijadwalkan pada{" "}
+                    <strong>{trialScheduleResult.tanggal_trial}</strong> pukul{" "}
+                    <strong>{trialScheduleResult.jam_trial} WITA</strong> bersama{" "}
+                    <strong>{trialScheduleResult.guru_nama}</strong>.
+                  </p>
+                </div>
+
+                {trialScheduleResult.akun_dibuat && (
+                  <div className="bg-violet-50/70 p-4 rounded-2xl border border-violet-200 text-left text-xs font-mono space-y-1">
+                    <div className="font-sans text-[10px] font-bold uppercase text-violet-700 mb-1">
+                      Akun Portal Wali Murid (Status: Kelas Trial)
+                    </div>
+                    <div>
+                      <strong>Email:</strong> {trialScheduleResult.akun_dibuat.email}
+                    </div>
+                    <div>
+                      <strong>Password:</strong> {trialScheduleResult.akun_dibuat.password_default}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {trialScheduleResult.no_wa && trialScheduleResult.akun_dibuat && (
+                    <a
+                      href={`https://wa.me/${trialScheduleResult.no_wa.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                        `Halo Bapak/Ibu ${trialScheduleResult.nama_ortu}, jadwal Kelas Trial Gratis untuk ananda ${trialScheduleResult.nama_anak} di AHE Karang Joang telah ditetapkan:\n\nTanggal: ${trialScheduleResult.tanggal_trial}\nJam: ${trialScheduleResult.jam_trial} WITA\nTutor: ${trialScheduleResult.guru_nama}\n\nAnda juga dapat memantau jadwal & hasil observasi trial melalui Portal Orang Tua:\nLink: ${typeof window !== "undefined" ? window.location.origin : ""}/login\nEmail: ${trialScheduleResult.akun_dibuat.email}\nPassword: ${trialScheduleResult.akun_dibuat.password_default}`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Kirim Jadwal & Akun via WhatsApp</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrialScheduleResult(null);
+                      setScheduleTrialModalReg(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <form onSubmit={handleScheduleTrial} className="space-y-4">
+              <h3 className="text-base font-bold text-slate-900">Jadwalkan Sesi Kelas Trial</h3>
+              <p className="text-xs text-slate-500">
+                Atur 1x sesi coba gratis & asesmen awal untuk{" "}
+                <strong>{scheduleTrialModalReg.nama_anak}</strong> ({scheduleTrialModalReg.no_registrasi}).
+                Akun portal wali murid (<strong>Status: Trial</strong>) akan otomatis disiapkan tanpa memakan kuota kelas reguler 1:2.
+              </p>
+
+              {(scheduleTrialModalReg.catatan_khusus || scheduleTrialModalReg.preferensi_jadwal) && (
+                <div className="p-2.5 rounded-xl bg-violet-50/70 border border-violet-100 text-[11px] text-violet-950 space-y-0.5">
+                  <div>
+                    <strong>Program Diminati:</strong>{" "}
+                    {scheduleTrialModalReg.program_nama || scheduleTrialModalReg.program_diminati || "-"}
+                    {scheduleTrialModalReg.preferensi_jadwal && (
+                      <>
+                        {" "}
+                        &bull; <strong>Waktu:</strong>{" "}
+                        <span className="capitalize">
+                          {Array.isArray(scheduleTrialModalReg.preferensi_jadwal)
+                            ? scheduleTrialModalReg.preferensi_jadwal.join(", ")
+                            : scheduleTrialModalReg.preferensi_jadwal}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {scheduleTrialModalReg.catatan_khusus && (
+                    <div className="text-slate-700">{scheduleTrialModalReg.catatan_khusus}</div>
+                  )}
+                </div>
+              )}
+
+              {(() => {
+                const targetSlug = scheduleTrialModalReg.program_diminati
+                  ? PROG_ID_TO_SLUG[scheduleTrialModalReg.program_diminati] || ""
+                  : "";
+                const activeGurus = guruList.filter((g) => g.is_active !== false);
+                // Tampilkan seluruh tutor aktif dengan tutor spesialis di urutan teratas agar Admin tidak terkunci bila spesialis sedang penuh
+                const displayGurus = [...activeGurus].sort(
+                  (a, b) => Number(isTutorSpecialist(b, targetSlug)) - Number(isTutorSpecialist(a, targetSlug))
+                );
+                const effectiveGuruId = displayGurus.some((g) => g.id === trialScheduleForm.guru_trial_id)
+                  ? trialScheduleForm.guru_trial_id
+                  : "";
+
+                const dayNames = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+                const pickedDay = trialScheduleForm.tanggal_trial
+                  ? dayNames[new Date(`${trialScheduleForm.tanggal_trial}T00:00:00`).getDay()]
+                  : null;
+
+                const tutorClassesToday = effectiveGuruId
+                  ? kelasList.filter(
+                      (k) =>
+                        k.guru_id === effectiveGuruId &&
+                        k.status !== "nonaktif" &&
+                        (!pickedDay || (Array.isArray(k.jadwal_hari) && k.jadwal_hari.includes(pickedDay)))
+                    )
+                  : [];
+
+                // Sesi trial lain di tanggal sama milik tutor ini
+                const otherTrialIntervals: { start: string; end: string; reason: string }[] = [];
+                if (effectiveGuruId && trialScheduleForm.tanggal_trial) {
+                  pendaftaranList.forEach((p) => {
+                    if (
+                      p.id !== scheduleTrialModalReg.id &&
+                      p.tipe_pendaftaran === "trial" &&
+                      p.status === "diproses" &&
+                      p.status_trial === "terjadwal" &&
+                      p.guru_trial_id === effectiveGuruId &&
+                      String(p.tanggal_trial || "").slice(0, 10) === trialScheduleForm.tanggal_trial &&
+                      p.jam_trial
+                    ) {
+                      const parts = String(p.jam_trial).split("-").map((x) => x.trim());
+                      if (parts.length >= 2) {
+                        otherTrialIntervals.push({
+                          start: parts[0].slice(0, 5),
+                          end: parts[1].slice(0, 5),
+                          reason: `sesi trial lain (${parts[0].slice(0, 5)}–${parts[1].slice(0, 5)} WITA)`,
+                        });
+                      }
+                    }
+                  });
+                }
+
+                // Kelas level sama & masih ada slot & tidak bentrok trial lain -> boleh dipakai sit-in trial
+                const recommendedSlots = tutorClassesToday.filter((k) => {
+                  const terisi = k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.length : 0);
+                  const kap = k.kapasitas || 2;
+                  const s = (k.jam_mulai || "08:00").slice(0, 5);
+                  const e = (k.jam_selesai || "09:00").slice(0, 5);
+                  const overlapsOtherTrial = otherTrialIntervals.some((ot) => s < ot.end && e > ot.start);
+                  return getKelasLevelSlug(k) === targetSlug && terisi < kap && !overlapsOtherTrial;
+                });
+
+                // Interval sibuk tutor = kelas beda level / penuh + sesi trial lain di tanggal sama
+                const busyIntervals: { start: string; end: string; reason: string }[] = [...otherTrialIntervals];
+                tutorClassesToday.forEach((k) => {
+                  if (!recommendedSlots.some((r) => r.id === k.id)) {
+                    const s = (k.jam_mulai || "08:00").slice(0, 5);
+                    const e = (k.jam_selesai || "09:00").slice(0, 5);
+                    busyIntervals.push({ start: s, end: e, reason: `mengajar (${s}–${e} WITA)` });
+                  }
+                });
+
+                const startHours = ["07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"];
+                const endHours = ["08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21"];
+                const minutes = ["00", "15", "30", "45"];
+                const [mH = "09", mM = "00"] = (trialScheduleForm.jam_mulai || "09:00").split(":");
+                const [sH = "10", sM = "00"] = (trialScheduleForm.jam_selesai || "10:00").split(":");
+                const mHourOpts = startHours.includes(mH) ? startHours : [mH, ...startHours].sort();
+                const sHourOpts = endHours.includes(sH) ? endHours : [sH, ...endHours].sort();
+                const mMinOpts = minutes.includes(mM) ? minutes : [mM, ...minutes].sort();
+                const sMinOpts = minutes.includes(sM) ? minutes : [sM, ...minutes].sort();
+
+                const isPointBusy = (t: string) =>
+                  busyIntervals.some((b) => t >= b.start && t < b.end);
+                const isHourFullyBusy = (h: string) =>
+                  minutes.every((m) => isPointBusy(`${h}:${m}`));
+
+                const isInvalidRange = trialScheduleForm.jam_selesai <= trialScheduleForm.jam_mulai;
+                const activeConflict = busyIntervals.find(
+                  (b) => trialScheduleForm.jam_mulai < b.end && trialScheduleForm.jam_selesai > b.start
+                );
+                const matchedRecommended = recommendedSlots.find((k) => {
+                  const s = (k.jam_mulai || "").slice(0, 5);
+                  const e = (k.jam_selesai || "").slice(0, 5);
+                  return trialScheduleForm.jam_mulai === s && trialScheduleForm.jam_selesai === e;
+                });
+
+                const updateMulai = (newH: string, newM: string) => {
+                  const mulai = `${newH}:${newM}`;
+                  const nextH = Math.min(21, Number(newH) + 1);
+                  const nextM = nextH >= 21 && Number(newH) >= 21 ? "45" : newM;
+                  const selesai = `${String(nextH).padStart(2, "0")}:${nextM}`;
+                  setTrialScheduleForm({
+                    ...trialScheduleForm,
+                    jam_mulai: mulai,
+                    jam_selesai: selesai > mulai ? selesai : "21:45",
+                  });
+                };
+
+                return (
+                  <>
+                    <div className="space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Tanggal Trial *</label>
+                          <input
+                            type="date"
+                            required
+                            value={trialScheduleForm.tanggal_trial}
+                            onChange={(e) =>
+                              setTrialScheduleForm({ ...trialScheduleForm, tanggal_trial: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Tutor Pengampu Trial *</label>
+                          <select
+                            required
+                            value={effectiveGuruId}
+                            onChange={(e) =>
+                              setTrialScheduleForm({ ...trialScheduleForm, guru_trial_id: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                          >
+                            <option value="">-- Pilih Tutor --</option>
+                            {displayGurus.map((g) => {
+                              const spec = isTutorSpecialist(g, targetSlug);
+                              return (
+                                <option key={g.id} value={g.id}>
+                                  {spec ? "★ " : ""}{g.nama}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Jam Mulai (WITA) *</label>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label="Jam Mulai"
+                              value={mH}
+                              onChange={(e) => updateMulai(e.target.value, mM)}
+                              className="flex-1 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {mHourOpts.map((h) => {
+                                const fullBusy = isHourFullyBusy(h);
+                                return (
+                                  <option key={h} value={h} disabled={fullBusy}>
+                                    {h}{fullBusy ? " (Sibuk)" : ""}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            <span className="font-bold text-slate-500">:</span>
+                            <select
+                              aria-label="Menit Mulai"
+                              value={mM}
+                              onChange={(e) => updateMulai(mH, e.target.value)}
+                              className="flex-1 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {mMinOpts.map((m) => {
+                                const busy = isPointBusy(`${mH}:${m}`);
+                                return (
+                                  <option key={m} value={m} disabled={busy}>
+                                    {m}{busy ? " (Sibuk)" : ""}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            <span className="text-[10px] font-bold text-slate-500 shrink-0">WITA</span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Jam Selesai (WITA) *</label>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label="Jam Selesai"
+                              value={sH}
+                              onChange={(e) =>
+                                setTrialScheduleForm({
+                                  ...trialScheduleForm,
+                                  jam_selesai: `${e.target.value}:${sM}`,
+                                })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {sHourOpts.map((h) => (
+                                <option key={h} value={h} disabled={Number(h) < Number(mH)}>
+                                  {h}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="font-bold text-slate-500">:</span>
+                            <select
+                              aria-label="Menit Selesai"
+                              value={sM}
+                              onChange={(e) =>
+                                setTrialScheduleForm({
+                                  ...trialScheduleForm,
+                                  jam_selesai: `${sH}:${e.target.value}`,
+                                })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {sMinOpts.map((m) => (
+                                <option key={m} value={m} disabled={`${sH}:${m}` <= trialScheduleForm.jam_mulai}>
+                                  {m}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="text-[10px] font-bold text-slate-500 shrink-0">WITA</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 1 baris status ketersediaan jam tutor */}
+                      {effectiveGuruId && (
+                        isInvalidRange ? (
+                          <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                            ✗ Jam selesai harus lebih akhir daripada jam mulai.
+                          </div>
+                        ) : activeConflict ? (
+                          <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                            ✗ Tutor sedang {activeConflict.reason} pada hari {pickedDay}. Silakan pilih jam lain.
+                          </div>
+                        ) : matchedRecommended ? (
+                          <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                            ✓ Masuk di slot {matchedRecommended.nama} (tanpa mengurangi kuota kelas reguler)
+                          </div>
+                        ) : (
+                          <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                            ✓ Jam {trialScheduleForm.jam_mulai} – {trialScheduleForm.jam_selesai} WITA tersedia (Tutor luang)
+                          </div>
+                        )
+                      )}
+
+                      {/* Rekomendasi slot HANYA muncul jika ada kelas reguler level sama yang masih ada kursi */}
+                      {recommendedSlots.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200 text-[11px] space-y-1.5">
+                          <div className="font-bold text-emerald-800">
+                            Slot Kelas {targetSlug.replace("-", " ").toUpperCase()} Tersedia (Klik untuk pilih cepat):
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {recommendedSlots.map((k) => {
+                              const terisi = k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.length : 0);
+                              const kap = k.kapasitas || 2;
+                              const mulaiVal = (k.jam_mulai || "08:00").slice(0, 5);
+                              const selesaiVal = (k.jam_selesai || "09:00").slice(0, 5);
+                              return (
+                                <button
+                                  key={k.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setTrialScheduleForm({
+                                      ...trialScheduleForm,
+                                      jam_mulai: mulaiVal,
+                                      jam_selesai: selesaiVal,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg border bg-white border-emerald-300 text-emerald-900 hover:bg-emerald-100 font-semibold cursor-pointer"
+                                >
+                                  ★ {k.nama} ({mulaiVal}–{selesaiVal} WITA • {terisi}/{kap})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="text-xs">
+                      <label className="block font-semibold text-slate-700 mb-1">Catatan Admin (Opsional)</label>
+                      <textarea
+                        rows={2}
+                        value={trialScheduleForm.catatan_admin}
+                        onChange={(e) =>
+                          setTrialScheduleForm({ ...trialScheduleForm, catatan_admin: e.target.value })
+                        }
+                        placeholder="Misal: Orang tua konfirmasi datang 10 menit sebelum sesi..."
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrialScheduleResult(null);
+                          setScheduleTrialModalReg(null);
+                        }}
+                        className="px-4 py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isProcessing || Boolean(activeConflict) || isInvalidRange || !effectiveGuruId}
+                        className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm cursor-pointer"
+                      >
+                        {isProcessing ? "Menyimpan..." : "Simpan Jadwal & Buat Akun Trial"}
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Input Hasil Observasi & Asesmen Awal Trial */}
+      {observeTrialModalReg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200">
+            <form onSubmit={handleObserveTrial} className="space-y-4">
+              <h3 className="text-base font-bold text-slate-900">Hasil Observasi & Asesmen Awal Trial</h3>
+              <p className="text-xs text-slate-500">
+                Catat kehadiran dan rekomendasi penempatan level untuk{" "}
+                <strong>{observeTrialModalReg.nama_anak}</strong>.
+              </p>
+
+              <div className="text-xs">
+                <label className="block font-semibold text-slate-700 mb-1">Status Pelaksanaan Trial *</label>
+                <select
+                  value={trialObserveForm.status_trial}
+                  onChange={(e) =>
+                    setTrialObserveForm({ ...trialObserveForm, status_trial: e.target.value })
+                  }
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                >
+                  <option value="selesai">Hadir & Selesai Observasi</option>
+                  <option value="tidak_hadir">Tidak Hadir (Perlu Jadwal Ulang)</option>
+                </select>
+              </div>
+
+              {trialObserveForm.status_trial === "selesai" && (
+                <>
+                  <div className="text-xs">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Rekomendasi Level Awal *
+                    </label>
+                    <select
+                      value={trialObserveForm.rekomendasi_level}
+                      onChange={(e) =>
+                        setTrialObserveForm({ ...trialObserveForm, rekomendasi_level: e.target.value })
+                      }
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    >
+                      <option value="pra-membaca">Pra Membaca</option>
+                      <option value="level-1">Level 1</option>
+                      <option value="level-2">Level 2</option>
+                      <option value="level-3">Level 3</option>
+                      <option value="lanjutan">Lanjutan</option>
+                    </select>
+                  </div>
+
+                  <div className="text-xs">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Catatan Observasi Kemampuan Anak
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={trialObserveForm.hasil_observasi_trial}
+                      onChange={(e) =>
+                        setTrialObserveForm({ ...trialObserveForm, hasil_observasi_trial: e.target.value })
+                      }
+                      placeholder="Misal: Sudah mengenal huruf vokal a-i-u-e-o dengan baik, siap mulai suku kata terbuka Level 1..."
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setObserveTrialModalReg(null)}
+                  className="px-4 py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isProcessing}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  {isProcessing ? "Menyimpan..." : "Simpan Hasil Observasi"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2119,22 +3198,73 @@ export default function AdminDashboard() {
       {showAddStudentModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            {offlineCreateResult ? (
+              <div className="text-center py-4 space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Siswa {offlineCreateResult.nama} Berhasil Didaftarkan!
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Data siswa telah aktif. Berikan kredensial login portal wali murid berikut kepada orang tua:
+                </p>
+
+                {offlineCreateResult.akun_dibuat && (
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-left text-xs font-mono space-y-1">
+                    <div>
+                      <strong>Email / Username:</strong> {offlineCreateResult.akun_dibuat.email}
+                    </div>
+                    <div>
+                      <strong>Password Awal:</strong> {offlineCreateResult.akun_dibuat.password_default}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOfflineCreateResult(null);
+                    setShowAddStudentModal(false);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            ) : (
             <form onSubmit={handleCreateStudent} className="space-y-4">
-              <h3 className="text-base font-bold text-slate-900">Tambah Siswa Baru</h3>
+              <h3 className="text-base font-bold text-slate-900">Tambah Siswa Baru (Offline)</h3>
               <p className="text-xs text-slate-500">
-                Pendaftaran siswa manual beserta akun login wali murid
+                Pendaftaran siswa manual oleh Admin beserta akun login wali murid
               </p>
 
               <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap Anak</label>
-                  <input
-                    type="text"
-                    required
-                    value={newStudentForm.nama}
-                    onChange={(e) => setNewStudentForm({ ...newStudentForm, nama: e.target.value })}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">Nama Lengkap Anak *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newStudentForm.nama}
+                      onChange={(e) => setNewStudentForm({ ...newStudentForm, nama: e.target.value })}
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Jenis Kelamin *</label>
+                    <select
+                      required
+                      value={newStudentForm.jenis_kelamin}
+                      onChange={(e) =>
+                        setNewStudentForm({ ...newStudentForm, jenis_kelamin: e.target.value })
+                      }
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    >
+                      <option value="L">Laki-laki (L)</option>
+                      <option value="P">Perempuan (P)</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -2150,7 +3280,7 @@ export default function AdminDashboard() {
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Tanggal Lahir</label>
+                    <label className="block font-semibold text-slate-700 mb-1">Tanggal Lahir *</label>
                     <input
                       type="date"
                       required
@@ -2163,78 +3293,261 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Alokasi Kelas</label>
-                  <select
-                    value={newStudentForm.kelas_id}
-                    onChange={(e) =>
-                      setNewStudentForm({ ...newStudentForm, kelas_id: e.target.value })
-                    }
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    <option value="">-- Tempatkan Nanti --</option>
-                    {kelasList.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.nama} ({k.siswa_count ?? 0}/{k.kapasitas || 2} Siswa) &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Level Awal *</label>
+                    <select
+                      required
+                      value={newStudentForm.level_saat_ini}
+                      onChange={(e) =>
+                        setNewStudentForm({
+                          ...newStudentForm,
+                          level_saat_ini: e.target.value,
+                          kelas_id: "",
+                        })
+                      }
+                      className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                    >
+                      <option value="pra-membaca">Pra Membaca</option>
+                      <option value="level-1">Level 1</option>
+                      <option value="level-2">Level 2</option>
+                      <option value="level-3">Level 3</option>
+                      <option value="lanjutan">Lanjutan</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Alokasi Kelas ({newStudentForm.level_saat_ini.replace("-", " ").toUpperCase()})
+                    </label>
+                    {(() => {
+                      const matchingClasses = kelasList.filter(
+                        (k) => getKelasLevelSlug(k) === newStudentForm.level_saat_ini
+                      );
+                      return (
+                        <select
+                          value={newStudentForm.kelas_id}
+                          onChange={(e) =>
+                            setNewStudentForm({
+                              ...newStudentForm,
+                              kelas_id: e.target.value,
+                            })
+                          }
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                        >
+                          <option value="">
+                            {matchingClasses.length === 0
+                              ? "-- Belum ada kelas level ini (Tempatkan Nanti) --"
+                              : "-- Tempatkan Nanti --"}
+                          </option>
+                          {matchingClasses.map((k) => {
+                            const terisi = k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.length : 0);
+                            const kap = k.kapasitas || 2;
+                            const isDisabled = terisi >= kap || k.status === "nonaktif";
+                            return (
+                              <option key={k.id} value={k.id} disabled={isDisabled}>
+                                {k.nama} ({terisi}/{kap} Siswa)
+                                {k.status === "nonaktif" ? " [NONAKTIF]" : terisi >= kap ? " [PENUH]" : ""} &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      );
+                    })()}
+                  </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-100">
-                  <h4 className="font-bold text-slate-800 mb-2">Data Orang Tua / Wali</h4>
-
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Nama Lengkap Wali
-                      </label>
-                      <input
-                        type="text"
-                        value={newStudentForm.nama_ortu}
-                        onChange={(e) =>
-                          setNewStudentForm({ ...newStudentForm, nama_ortu: e.target.value })
-                        }
-                        className="w-full border border-slate-200 rounded-xl px-3 py-2"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">
-                          No. WhatsApp
-                        </label>
-                        <input
-                          type="text"
-                          value={newStudentForm.no_wa_ortu}
-                          onChange={(e) =>
-                            setNewStudentForm({ ...newStudentForm, no_wa_ortu: e.target.value })
-                          }
-                          className="w-full border border-slate-200 rounded-xl px-3 py-2"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">
-                          Email Akun Portal
-                        </label>
-                        <input
-                          type="email"
-                          value={newStudentForm.email_ortu}
-                          onChange={(e) =>
-                            setNewStudentForm({ ...newStudentForm, email_ortu: e.target.value })
-                          }
-                          className="w-full border border-slate-200 rounded-xl px-3 py-2"
-                        />
-                      </div>
+                <div className="pt-2 border-t border-slate-100 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h4 className="font-bold text-slate-800">Data Orang Tua / Wali</h4>
+                    <div className="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewStudentParentMode("new");
+                          setNewStudentForm({ ...newStudentForm, orangtua_id: "" });
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          newStudentParentMode === "new"
+                            ? "bg-white text-purple-700 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Wali Baru
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewStudentParentMode("existing")}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          newStudentParentMode === "existing"
+                            ? "bg-white text-purple-700 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Wali Terdaftar (Tambah Adik/Kakak)
+                      </button>
                     </div>
                   </div>
+
+                  {newStudentParentMode === "existing" ? (
+                    <div className="space-y-2.5">
+                      <input
+                        type="text"
+                        placeholder="Cari nama wali, no. WA, email, atau nama anak sebelumnya..."
+                        value={existingParentSearch}
+                        onChange={(e) => setExistingParentSearch(e.target.value)}
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                      />
+                      {(() => {
+                        const q = existingParentSearch.trim().toLowerCase();
+                        const matchedParents = orangtuaList.filter((o) => {
+                          if (!q) return true;
+                          const children = Array.isArray(o.siswa) ? o.siswa : (Array.isArray(o.anak) ? o.anak : []);
+                          return (
+                            (o.nama || "").toLowerCase().includes(q) ||
+                            (o.no_wa || "").toLowerCase().includes(q) ||
+                            (o.email || "").toLowerCase().includes(q) ||
+                            children.some((c: any) => (c.nama || "").toLowerCase().includes(q))
+                          );
+                        });
+                        const selectedParent = orangtuaList.find((o) => o.id === newStudentForm.orangtua_id);
+                        const selectedChildren = selectedParent
+                          ? (Array.isArray(selectedParent.siswa) ? selectedParent.siswa : (Array.isArray(selectedParent.anak) ? selectedParent.anak : []))
+                          : [];
+
+                        return (
+                          <>
+                            <select
+                              required
+                              value={newStudentForm.orangtua_id}
+                              onChange={(e) =>
+                                setNewStudentForm({ ...newStudentForm, orangtua_id: e.target.value })
+                              }
+                              className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white font-medium text-slate-800"
+                            >
+                              <option value="">
+                                {matchedParents.length === 0
+                                  ? "-- Tidak ada wali yang cocok --"
+                                  : `-- Pilih Orang Tua / Wali (${matchedParents.length} tersedia) --`}
+                              </option>
+                              {matchedParents.map((o) => {
+                                const kids = Array.isArray(o.siswa) ? o.siswa : (Array.isArray(o.anak) ? o.anak : []);
+                                const kidsLabel = kids.length > 0 ? ` • Anak: ${kids.map((k: any) => k.nama).join(", ")}` : "";
+                                return (
+                                  <option key={o.id} value={o.id}>
+                                    {o.nama} ({o.no_wa || "-"}) — {o.email || "-"}{kidsLabel}
+                                  </option>
+                                );
+                              })}
+                            </select>
+
+                            {selectedParent && (
+                              <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-[11px] text-purple-900 space-y-1">
+                                <p className="font-bold text-purple-800">
+                                  Siswa baru akan otomatis terhubung ke akun wali:
+                                </p>
+                                <p>
+                                  <strong>{selectedParent.nama}</strong> ({selectedParent.hubungan || "wali"}) &bull; WA: {selectedParent.no_wa || "-"}
+                                </p>
+                                <p>Email Portal: <span className="font-mono font-semibold">{selectedParent.email || "-"}</span></p>
+                                {selectedChildren.length > 0 && (
+                                  <p className="text-purple-700">
+                                    Saudara terdaftar: {selectedChildren.map((c: any) => c.nama).join(", ")}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Nama Lengkap Wali *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={newStudentForm.nama_ortu}
+                            onChange={(e) =>
+                              setNewStudentForm({ ...newStudentForm, nama_ortu: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Hubungan</label>
+                          <select
+                            value={newStudentForm.hubungan_ortu}
+                            onChange={(e) =>
+                              setNewStudentForm({ ...newStudentForm, hubungan_ortu: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white"
+                          >
+                            <option value="ibu">Ibu</option>
+                            <option value="ayah">Ayah</option>
+                            <option value="wali">Wali</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            No. WhatsApp
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="08xxxxxxxxxx"
+                            value={newStudentForm.no_wa_ortu}
+                            onChange={(e) =>
+                              setNewStudentForm({ ...newStudentForm, no_wa_ortu: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Email Akun Portal
+                          </label>
+                          <input
+                            type="email"
+                            placeholder="Opsional (auto-generate jika kosong)"
+                            value={newStudentForm.email_ortu}
+                            onChange={(e) =>
+                              setNewStudentForm({ ...newStudentForm, email_ortu: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Alamat Domisili</label>
+                        <input
+                          type="text"
+                          placeholder="Alamat lengkap rumah..."
+                          value={newStudentForm.alamat_ortu}
+                          onChange={(e) =>
+                            setNewStudentForm({ ...newStudentForm, alamat_ortu: e.target.value })
+                          }
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddStudentModal(false)}
+                  onClick={() => {
+                    setOfflineCreateResult(null);
+                    setShowAddStudentModal(false);
+                  }}
                   className="px-4 py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
                 >
                   Batal
@@ -2248,6 +3561,7 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
@@ -2320,6 +3634,45 @@ export default function AdminDashboard() {
                     />
                   </div>
                 </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">
+                    Spesialisasi Level Mengajar
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { slug: "pra-membaca", label: "Pra Membaca" },
+                      { slug: "level-1", label: "Level 1" },
+                      { slug: "level-2", label: "Level 2" },
+                      { slug: "level-3", label: "Level 3" },
+                      { slug: "lanjutan", label: "Lanjutan" },
+                    ].map((lvl) => {
+                      const active = newTeacherForm.spesialisasi.includes(lvl.slug);
+                      return (
+                        <button
+                          key={lvl.slug}
+                          type="button"
+                          onClick={() => {
+                            const next = active
+                              ? newTeacherForm.spesialisasi.filter((s) => s !== lvl.slug)
+                              : [...newTeacherForm.spesialisasi, lvl.slug];
+                            setNewTeacherForm({
+                              ...newTeacherForm,
+                              spesialisasi: next.length > 0 ? next : [lvl.slug],
+                            });
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                            active
+                              ? "bg-purple-600 text-white border-purple-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-purple-300"
+                          }`}
+                        >
+                          {lvl.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
@@ -2380,6 +3733,45 @@ export default function AdminDashboard() {
                     onChange={(e) => setEditTeacherForm({ ...editTeacherForm, no_wa: e.target.value })}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
                   />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">
+                    Spesialisasi Level Mengajar
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { slug: "pra-membaca", label: "Pra Membaca" },
+                      { slug: "level-1", label: "Level 1" },
+                      { slug: "level-2", label: "Level 2" },
+                      { slug: "level-3", label: "Level 3" },
+                      { slug: "lanjutan", label: "Lanjutan" },
+                    ].map((lvl) => {
+                      const active = editTeacherForm.spesialisasi.includes(lvl.slug);
+                      return (
+                        <button
+                          key={lvl.slug}
+                          type="button"
+                          onClick={() => {
+                            const next = active
+                              ? editTeacherForm.spesialisasi.filter((s) => s !== lvl.slug)
+                              : [...editTeacherForm.spesialisasi, lvl.slug];
+                            setEditTeacherForm({
+                              ...editTeacherForm,
+                              spesialisasi: next.length > 0 ? next : [lvl.slug],
+                            });
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                            active
+                              ? "bg-purple-600 text-white border-purple-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-purple-300"
+                          }`}
+                        >
+                          {lvl.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div>
@@ -2549,7 +3941,7 @@ export default function AdminDashboard() {
             <div className="space-y-2">
               <a
                 href={`https://wa.me/${resetPasswordResult.no_wa.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                  `Halo Bapak/Ibu ${resetPasswordResult.nama}, kata sandi akun portal AHE Anda telah direset.\n\nEmail: ${resetPasswordResult.email}\nPassword: ${resetPasswordResult.password_baru}\n\nSilakan login di http://localhost:3000/login`
+                  `Halo Bapak/Ibu ${resetPasswordResult.nama}, kata sandi akun portal AHE Anda telah direset.\n\nEmail: ${resetPasswordResult.email}\nPassword: ${resetPasswordResult.password_baru}\n\nSilakan login di ${typeof window !== "undefined" ? window.location.origin : ""}/login`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -2629,48 +4021,184 @@ export default function AdminDashboard() {
                     <label className="block font-semibold text-slate-700 mb-1">
                       Tutor Pengampu *
                     </label>
-                    <select
-                      required
-                      value={addClassForm.guru_id}
-                      onChange={(e) => setAddClassForm({ ...addClassForm, guru_id: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
-                    >
-                      <option value="">Pilih Tutor...</option>
-                      {guruList.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.nama}
-                        </option>
-                      ))}
-                    </select>
+                    {(() => {
+                      const targetSlug = PROG_ID_TO_SLUG[addClassForm.program_id] || "";
+                      const sortedGurus = [...guruList.filter((g) => g.is_active !== false)].sort(
+                        (a, b) =>
+                          Number(isTutorSpecialist(b, targetSlug)) -
+                          Number(isTutorSpecialist(a, targetSlug))
+                      );
+                      return (
+                        <select
+                          required
+                          value={addClassForm.guru_id}
+                          onChange={(e) => setAddClassForm({ ...addClassForm, guru_id: e.target.value })}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
+                        >
+                          <option value="">Pilih Tutor...</option>
+                          {sortedGurus.map((g) => {
+                            const spec = isTutorSpecialist(g, targetSlug);
+                            return (
+                              <option key={g.id} value={g.id}>
+                                {spec ? "★ " : ""}{g.nama}
+                                {spec ? " (Spesialis)" : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      );
+                    })()}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Jam Mulai (WITA)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="08:30"
-                      value={addClassForm.jam_mulai}
-                      onChange={(e) => setAddClassForm({ ...addClassForm, jam_mulai: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Jam Selesai (WITA)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="09:30"
-                      value={addClassForm.jam_selesai}
-                      onChange={(e) => setAddClassForm({ ...addClassForm, jam_selesai: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono"
-                    />
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">
+                    Hari Pertemuan *
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"].map((hari) => {
+                      const selected = addClassForm.jadwal_hari.includes(hari);
+                      return (
+                        <button
+                          key={hari}
+                          type="button"
+                          onClick={() => {
+                            const next = selected
+                              ? addClassForm.jadwal_hari.filter((h) => h !== hari)
+                              : [...addClassForm.jadwal_hari, hari];
+                            setAddClassForm({ ...addClassForm, jadwal_hari: next });
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-purple-600 text-white border-purple-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-purple-300"
+                          }`}
+                        >
+                          {hari}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+
+                {(() => {
+                  const classHours = ["07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21"];
+                  const classMins = ["00", "15", "30", "45"];
+                  const [mH = "08", mM = "30"] = (addClassForm.jam_mulai || "08:30").split(":");
+                  const [sH = "09", sM = "30"] = (addClassForm.jam_selesai || "09:30").split(":");
+                  const mMinOpts = classMins.includes(mM) ? classMins : [mM, ...classMins].sort();
+                  const sMinOpts = classMins.includes(sM) ? classMins : [sM, ...classMins].sort();
+
+                  const conflictClass = addClassForm.guru_id
+                    ? kelasList.find((k) => {
+                        if (k.guru_id !== addClassForm.guru_id || k.status === "nonaktif") return false;
+                        const overlapDay = (Array.isArray(k.jadwal_hari) ? k.jadwal_hari : []).some((d: string) =>
+                          addClassForm.jadwal_hari.includes(d)
+                        );
+                        if (!overlapDay) return false;
+                        const kStart = (k.jam_mulai || "").slice(0, 5);
+                        const kEnd = (k.jam_selesai || "").slice(0, 5);
+                        return addClassForm.jam_mulai < kEnd && addClassForm.jam_selesai > kStart;
+                      })
+                    : null;
+                  const invalidTime = addClassForm.jam_selesai <= addClassForm.jam_mulai;
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Jam Mulai (WITA) *
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={mH}
+                              onChange={(e) => {
+                                const mulai = `${e.target.value}:${mM}`;
+                                const nextH = Math.min(21, Number(e.target.value) + 1);
+                                const selesai = `${String(nextH).padStart(2, "0")}:${mM}`;
+                                setAddClassForm({
+                                  ...addClassForm,
+                                  jam_mulai: mulai,
+                                  jam_selesai: selesai > mulai ? selesai : "21:45",
+                                });
+                              }}
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {classHours.slice(0, -1).map((h) => (
+                                <option key={h} value={h}>{h}</option>
+                              ))}
+                            </select>
+                            <span className="font-bold text-slate-500">:</span>
+                            <select
+                              value={mM}
+                              onChange={(e) => {
+                                const mulai = `${mH}:${e.target.value}`;
+                                const nextH = Math.min(21, Number(mH) + 1);
+                                const selesai = `${String(nextH).padStart(2, "0")}:${e.target.value}`;
+                                setAddClassForm({
+                                  ...addClassForm,
+                                  jam_mulai: mulai,
+                                  jam_selesai: selesai > mulai ? selesai : "21:45",
+                                });
+                              }}
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {mMinOpts.map((m) => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                            </select>
+                            <span className="text-[10px] font-bold text-slate-500">WITA</span>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Jam Selesai (WITA) *
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={sH}
+                              onChange={(e) =>
+                                setAddClassForm({ ...addClassForm, jam_selesai: `${e.target.value}:${sM}` })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {classHours.slice(1).map((h) => (
+                                <option key={h} value={h} disabled={Number(h) < Number(mH)}>{h}</option>
+                              ))}
+                            </select>
+                            <span className="font-bold text-slate-500">:</span>
+                            <select
+                              value={sM}
+                              onChange={(e) =>
+                                setAddClassForm({ ...addClassForm, jam_selesai: `${sH}:${e.target.value}` })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {sMinOpts.map((m) => (
+                                <option key={m} value={m} disabled={`${sH}:${m}` <= addClassForm.jam_mulai}>{m}</option>
+                              ))}
+                            </select>
+                            <span className="text-[10px] font-bold text-slate-500">WITA</span>
+                          </div>
+                        </div>
+                      </div>
+                      {invalidTime ? (
+                        <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                          ✗ Jam selesai harus lebih akhir dari jam mulai.
+                        </div>
+                      ) : conflictClass ? (
+                        <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                          ✗ Bentrok dengan kelas {conflictClass.nama} ({(conflictClass.jam_mulai || "").slice(0, 5)}–{(conflictClass.jam_selesai || "").slice(0, 5)} WITA).
+                        </div>
+                      ) : addClassForm.guru_id && addClassForm.jadwal_hari.length > 0 ? (
+                        <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
+                          ✓ Jadwal tutor tersedia pada {addClassForm.jadwal_hari.join(", ")} pukul {addClassForm.jam_mulai}–{addClassForm.jam_selesai} WITA.
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
@@ -2742,17 +4270,34 @@ export default function AdminDashboard() {
                     <label className="block font-semibold text-slate-700 mb-1">
                       Tutor Pengampu
                     </label>
-                    <select
-                      value={editClassForm.guru_id}
-                      onChange={(e) => setEditClassForm({ ...editClassForm, guru_id: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
-                    >
-                      {guruList.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.nama}
-                        </option>
-                      ))}
-                    </select>
+                    {(() => {
+                      const targetSlug = PROG_ID_TO_SLUG[editClassForm.program_id] || "";
+                      const activeAndCurrent = guruList.filter(
+                        (g) => g.is_active !== false || g.id === editClassForm.guru_id
+                      );
+                      const sortedGurus = [...activeAndCurrent].sort(
+                        (a, b) =>
+                          Number(isTutorSpecialist(b, targetSlug)) -
+                          Number(isTutorSpecialist(a, targetSlug))
+                      );
+                      return (
+                        <select
+                          value={editClassForm.guru_id}
+                          onChange={(e) => setEditClassForm({ ...editClassForm, guru_id: e.target.value })}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
+                        >
+                          {sortedGurus.map((g) => {
+                            const spec = isTutorSpecialist(g, targetSlug);
+                            return (
+                              <option key={g.id} value={g.id}>
+                                {spec ? "★ " : ""}{g.nama}
+                                {g.is_active === false ? " [NONAKTIF]" : spec ? " (Spesialis)" : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      );
+                    })()}
                   </div>
 
                   <div>
@@ -2770,30 +4315,137 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Jam Mulai
-                    </label>
-                    <input
-                      type="text"
-                      value={editClassForm.jam_mulai}
-                      onChange={(e) => setEditClassForm({ ...editClassForm, jam_mulai: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Jam Selesai
-                    </label>
-                    <input
-                      type="text"
-                      value={editClassForm.jam_selesai}
-                      onChange={(e) => setEditClassForm({ ...editClassForm, jam_selesai: e.target.value })}
-                      className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono"
-                    />
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">
+                    Hari Pertemuan *
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"].map((hari) => {
+                      const selected = editClassForm.jadwal_hari.includes(hari);
+                      return (
+                        <button
+                          key={hari}
+                          type="button"
+                          onClick={() => {
+                            const next = selected
+                              ? editClassForm.jadwal_hari.filter((h) => h !== hari)
+                              : [...editClassForm.jadwal_hari, hari];
+                            setEditClassForm({ ...editClassForm, jadwal_hari: next });
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-purple-600 text-white border-purple-600"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-purple-300"
+                          }`}
+                        >
+                          {hari}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+
+                {(() => {
+                  const classHours = ["07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21"];
+                  const classMins = ["00", "15", "30", "45"];
+                  const [mH = "08", mM = "30"] = (editClassForm.jam_mulai || "08:30").split(":");
+                  const [sH = "09", sM = "30"] = (editClassForm.jam_selesai || "09:30").split(":");
+                  const mMinOpts = classMins.includes(mM) ? classMins : [mM, ...classMins].sort();
+                  const sMinOpts = classMins.includes(sM) ? classMins : [sM, ...classMins].sort();
+                  const conflictClass =
+                    editClassForm.status !== "nonaktif" && editClassForm.guru_id
+                      ? kelasList.find((k) => {
+                          if (k.id === editClassModal.id || k.guru_id !== editClassForm.guru_id || k.status === "nonaktif")
+                            return false;
+                          const overlapDay = (Array.isArray(k.jadwal_hari) ? k.jadwal_hari : []).some((d: string) =>
+                            editClassForm.jadwal_hari.includes(d)
+                          );
+                          if (!overlapDay) return false;
+                          const kStart = (k.jam_mulai || "").slice(0, 5);
+                          const kEnd = (k.jam_selesai || "").slice(0, 5);
+                          return editClassForm.jam_mulai < kEnd && editClassForm.jam_selesai > kStart;
+                        })
+                      : null;
+                  const invalidTime = editClassForm.jam_selesai <= editClassForm.jam_mulai;
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Jam Mulai (WITA)
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={mH}
+                              onChange={(e) =>
+                                setEditClassForm({ ...editClassForm, jam_mulai: `${e.target.value}:${mM}` })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {classHours.slice(0, -1).map((h) => (
+                                <option key={h} value={h}>{h}</option>
+                              ))}
+                            </select>
+                            <span className="font-bold text-slate-500">:</span>
+                            <select
+                              value={mM}
+                              onChange={(e) =>
+                                setEditClassForm({ ...editClassForm, jam_mulai: `${mH}:${e.target.value}` })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {mMinOpts.map((m) => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                            </select>
+                            <span className="text-[10px] font-bold text-slate-500">WITA</span>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">
+                            Jam Selesai (WITA)
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={sH}
+                              onChange={(e) =>
+                                setEditClassForm({ ...editClassForm, jam_selesai: `${e.target.value}:${sM}` })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {classHours.slice(1).map((h) => (
+                                <option key={h} value={h} disabled={Number(h) < Number(mH)}>{h}</option>
+                              ))}
+                            </select>
+                            <span className="font-bold text-slate-500">:</span>
+                            <select
+                              value={sM}
+                              onChange={(e) =>
+                                setEditClassForm({ ...editClassForm, jam_selesai: `${sH}:${e.target.value}` })
+                              }
+                              className="flex-1 border border-slate-200 rounded-xl px-2 py-2 bg-white font-mono font-semibold text-center"
+                            >
+                              {sMinOpts.map((m) => (
+                                <option key={m} value={m} disabled={`${sH}:${m}` <= editClassForm.jam_mulai}>{m}</option>
+                              ))}
+                            </select>
+                            <span className="text-[10px] font-bold text-slate-500">WITA</span>
+                          </div>
+                        </div>
+                      </div>
+                      {invalidTime ? (
+                        <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                          ✗ Jam selesai harus lebih akhir dari jam mulai.
+                        </div>
+                      ) : conflictClass ? (
+                        <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800">
+                          ✗ Bentrok dengan kelas {conflictClass.nama} ({(conflictClass.jam_mulai || "").slice(0, 5)}–{(conflictClass.jam_selesai || "").slice(0, 5)} WITA).
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
@@ -3019,10 +4671,8 @@ export default function AdminDashboard() {
                   {studentDetailModal.student.progress_indikator &&
                   studentDetailModal.student.progress_indikator.length > 0 ? (
                     (() => {
-                      const latest =
-                        studentDetailModal.student.progress_indikator[
-                          studentDetailModal.student.progress_indikator.length - 1
-                        ];
+                      // Backend mengurutkan progress_indikator berdasarkan bulan DESC (terbaru di indeks 0)
+                      const latest = studentDetailModal.student.progress_indikator[0];
                       const indicators = [
                         { label: "1. Mengenal Huruf", val: latest.mengenal_huruf },
                         { label: "2. Membaca Suku Kata", val: latest.membaca_suku_kata },
@@ -3065,7 +4715,7 @@ export default function AdminDashboard() {
                   {studentDetailModal.student.riwayat_sesi &&
                   studentDetailModal.student.riwayat_sesi.length > 0 ? (
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                      {studentDetailModal.student.riwayat_sesi.slice(-4).reverse().map((ses: any) => (
+                      {studentDetailModal.student.riwayat_sesi.slice(0, 6).map((ses: any) => (
                         <div
                           key={ses.id}
                           className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs"
@@ -3223,9 +4873,16 @@ export default function AdminDashboard() {
                     </label>
                     <select
                       value={editStudentForm.level_saat_ini}
-                      onChange={(e) =>
-                        setEditStudentForm({ ...editStudentForm, level_saat_ini: e.target.value })
-                      }
+                      onChange={(e) => {
+                        const newLvl = e.target.value;
+                        const currentKelas = kelasList.find((k) => k.id === editStudentForm.kelas_id);
+                        const stillMatches = currentKelas && getKelasLevelSlug(currentKelas) === newLvl;
+                        setEditStudentForm({
+                          ...editStudentForm,
+                          level_saat_ini: newLvl,
+                          kelas_id: stillMatches ? editStudentForm.kelas_id : "",
+                        });
+                      }}
                       className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
                     >
                       <option value="pra-membaca">Pra Membaca</option>
@@ -3239,7 +4896,7 @@ export default function AdminDashboard() {
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Alokasi Rombel Kelas
+                    Alokasi Rombel Kelas (Khusus Level {editStudentForm.level_saat_ini.replace("-", " ").toUpperCase()})
                   </label>
                   <select
                     value={editStudentForm.kelas_id}
@@ -3247,11 +4904,20 @@ export default function AdminDashboard() {
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
                   >
                     <option value="">Belum Memilih Kelas...</option>
-                    {kelasList.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.nama} ({k.siswa_count}/{k.kapasitas} Siswa) &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
-                      </option>
-                    ))}
+                    {kelasList
+                      .filter((k) => getKelasLevelSlug(k) === editStudentForm.level_saat_ini)
+                      .map((k) => {
+                        const isCurrent = k.id === editStudentModal?.kelas_id;
+                        const terisi = k.siswa_count ?? 0;
+                        const kap = k.kapasitas || 2;
+                        const isDisabled = !isCurrent && (k.status === "nonaktif" || terisi >= kap);
+                        return (
+                          <option key={k.id} value={k.id} disabled={isDisabled}>
+                            {k.nama} ({terisi}/{kap} Siswa)
+                            {k.status === "nonaktif" ? " [NONAKTIF]" : !isCurrent && terisi >= kap ? " [PENUH]" : ""} &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
+                          </option>
+                        );
+                      })}
                   </select>
                 </div>
               </div>
@@ -3295,26 +4961,46 @@ export default function AdminDashboard() {
               </div>
 
               <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Pilih Kelas yang Memiliki Kuota Tersedia *
-                  </label>
-                  <select
-                    required
-                    value={selectedClassForWlAssign}
-                    onChange={(e) => setSelectedClassForWlAssign(e.target.value)}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="">Pilih Rombel Kelas...</option>
-                    {kelasList
-                      .filter((k) => k.status === "aktif" && (k.siswa_count || 0) < k.kapasitas)
-                      .map((k) => (
-                        <option key={k.id} value={k.id}>
-                          {k.nama} (Sisa Kuota: {k.kapasitas - (k.siswa_count || 0)} kursi) &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
-                        </option>
-                      ))}
-                  </select>
-                </div>
+                {(() => {
+                  const targetSlug =
+                    (assignWaitingListModal.program as any)?.kode ||
+                    ((assignWaitingListModal as any).program_id
+                      ? PROG_ID_TO_SLUG[(assignWaitingListModal as any).program_id]
+                      : "");
+                  const eligibleClasses = kelasList.filter(
+                    (k) =>
+                      (!targetSlug || getKelasLevelSlug(k) === targetSlug) &&
+                      k.status === "aktif" &&
+                      (k.siswa_count || 0) < (k.kapasitas || 2)
+                  );
+                  return (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Pilih Kelas Sesuai Level ({assignWaitingListModal.program?.nama || targetSlug || "Program"}) *
+                      </label>
+                      {eligibleClasses.length > 0 ? (
+                        <select
+                          required
+                          value={selectedClassForWlAssign}
+                          onChange={(e) => setSelectedClassForWlAssign(e.target.value)}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
+                        >
+                          <option value="">Pilih Rombel Kelas...</option>
+                          {eligibleClasses.map((k) => (
+                            <option key={k.id} value={k.id}>
+                              {k.nama} (Sisa Kuota: {(k.kapasitas || 2) - (k.siswa_count || 0)} kursi) &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                          Belum ada kelas tersedia untuk program{" "}
+                          <strong>{assignWaitingListModal.program?.nama || targetSlug}</strong>. Buat rombel kelas baru di menu Kelas terlebih dahulu.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 leading-relaxed">
                   Setelah dialokasikan, status antrean akan berubah menjadi <strong>ditempatkan</strong> dan siswa dapat langsung mengikuti sesi belajar sesuai jadwal rombel.
@@ -3331,7 +5017,7 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isProcessing}
+                  disabled={isProcessing || !selectedClassForWlAssign}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60"
                 >
                   {isProcessing ? "Memproses..." : "Konfirmasi Alokasi"}
@@ -3373,36 +5059,52 @@ export default function AdminDashboard() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Kelas Tujuan (Kuota Tersedia) *
-                  </label>
-                  <select
-                    required
-                    value={transferClassForm.ke_kelas_id}
-                    onChange={(e) =>
-                      setTransferClassForm({ ...transferClassForm, ke_kelas_id: e.target.value })
-                    }
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="">Pilih Kelas Tujuan...</option>
-                    {kelasList
-                      .filter(
-                        (k) =>
-                          k.status === "aktif" &&
-                          k.id !== transferClassModal.kelas_id &&
-                          (k.siswa_count || 0) < k.kapasitas
-                      )
-                      .map((k) => {
-                        const currentGuruId = transferClassModal.kelas?.guru_id || transferClassModal.tutor?.id;
-                        const isSameGuru = k.guru_id && currentGuruId && k.guru_id === currentGuruId;
-                        const guruName = k.guru_nama || k.guru?.nama || "-";
-                        return (
-                          <option key={k.id} value={k.id}>
-                            {k.nama} • Tutor: {guruName} {isSameGuru ? "(★ Tutor Sama)" : "(Tutor Baru)"} • Sisa: {k.kapasitas - (k.siswa_count || 0)} kursi
-                          </option>
-                        );
-                      })}
-                  </select>
+                  {(() => {
+                    const siswaLevel = String(transferClassModal.level_saat_ini || "")
+                      .toLowerCase()
+                      .replace(/\s+/g, "-");
+                    const eligibleTargets = kelasList.filter(
+                      (k) =>
+                        k.status !== "nonaktif" &&
+                        k.id !== transferClassModal.kelas_id &&
+                        (k.siswa_count || 0) < (k.kapasitas || 2) &&
+                        (!siswaLevel || getKelasLevelSlug(k) === siswaLevel)
+                    );
+                    return (
+                      <>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Kelas Tujuan Selevel ({siswaLevel.replace("-", " ").toUpperCase()} • Kuota Tersedia) *
+                        </label>
+                        {eligibleTargets.length > 0 ? (
+                          <select
+                            required
+                            value={transferClassForm.ke_kelas_id}
+                            onChange={(e) =>
+                              setTransferClassForm({ ...transferClassForm, ke_kelas_id: e.target.value })
+                            }
+                            className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
+                          >
+                            <option value="">Pilih Kelas Tujuan...</option>
+                            {eligibleTargets.map((k) => {
+                              const currentGuruId = transferClassModal.kelas?.guru_id || transferClassModal.tutor?.id;
+                              const isSameGuru = k.guru_id && currentGuruId && k.guru_id === currentGuruId;
+                              const guruName = k.guru_nama || k.guru?.nama || "-";
+                              return (
+                                <option key={k.id} value={k.id}>
+                                  {k.nama} • Tutor: {guruName} {isSameGuru ? "(★ Tutor Sama)" : "(Tutor Baru)"} • Sisa: {(k.kapasitas || 2) - (k.siswa_count || 0)} kursi
+                                </option>
+                              );
+                            })}
+                          </select>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                            Belum ada rombel kelas lain yang tersedia untuk level{" "}
+                            <strong className="uppercase">{siswaLevel.replace("-", " ")}</strong>. Buka kelas baru terlebih dahulu di menu Kelas.
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div>
@@ -3584,7 +5286,7 @@ export default function AdminDashboard() {
               {resetUserPasswordResult.no_wa && (
                 <a
                   href={`https://wa.me/${resetUserPasswordResult.no_wa.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                    `Halo ${resetUserPasswordResult.nama}, kata sandi akun portal AHE Anda telah direset oleh Administrator.\n\nEmail: ${resetUserPasswordResult.email}\nPassword: ${resetUserPasswordResult.password_baru}\n\nSilakan login di http://localhost:3000/login`
+                    `Halo ${resetUserPasswordResult.nama}, kata sandi akun portal AHE Anda telah direset oleh Administrator.\n\nEmail: ${resetUserPasswordResult.email}\nPassword: ${resetUserPasswordResult.password_baru}\n\nSilakan login di ${typeof window !== "undefined" ? window.location.origin : ""}/login`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -3649,10 +5351,10 @@ export default function AdminDashboard() {
             )}
 
             <div className="space-y-2">
-              {wlAcceptResult.no_wa_ortu && wlAcceptResult.akun?.password.startsWith("ahe-") && (
+              {wlAcceptResult.no_wa_ortu && wlAcceptResult.akun?.password && (
                 <a
                   href={`https://wa.me/${wlAcceptResult.no_wa_ortu.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                    `Halo Bapak/Ibu ${wlAcceptResult.nama_ortu}, ananda ${wlAcceptResult.nama_anak} telah resmi dialokasikan ke kelas ${wlAcceptResult.kelas_nama} di AHE Karang Joang.\n\nAkun Portal Orang Tua:\nEmail: ${wlAcceptResult.akun.email}\nPassword: ${wlAcceptResult.akun.password}\n\nSilakan login di http://localhost:3000/login`
+                    `Halo Bapak/Ibu ${wlAcceptResult.nama_ortu}, ananda ${wlAcceptResult.nama_anak} telah resmi dialokasikan ke kelas ${wlAcceptResult.kelas_nama} di AHE Karang Joang.\n\nAkun Portal Orang Tua:\nEmail: ${wlAcceptResult.akun.email}\nPassword: ${wlAcceptResult.akun.password}\n\nSilakan login di ${typeof window !== "undefined" ? window.location.origin : ""}/login`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -3924,6 +5626,117 @@ export default function AdminDashboard() {
                 {dialogModal.confirmText || "Ya, Lanjutkan"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Persetujuan Kenaikan Level & Penyesuaian Rombel Kelas */}
+      {approveAsesmenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95">
+            <form onSubmit={handleConfirmApproveAssessment} className="space-y-4">
+              {(() => {
+                const keLevel = String(approveAsesmenModal.ke_level || "").toLowerCase();
+                const isGraduation = keLevel === "lulus";
+                const eligibleNextClasses = isGraduation
+                  ? []
+                  : kelasList.filter(
+                      (k) =>
+                        k.status !== "nonaktif" &&
+                        getKelasLevelSlug(k) === keLevel &&
+                        (k.siswa_count || 0) < (k.kapasitas || 2)
+                    );
+                const tutorPengajuId = approveAsesmenModal.guru_id || approveAsesmenModal.guru?.id;
+
+                return (
+                  <>
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        {isGraduation ? "Kelulusan Program AHE" : "Verifikasi Kenaikan Level"}
+                      </span>
+                      <h3 className="text-base font-bold text-slate-900 mt-1">
+                        Setujui {isGraduation ? "Kelulusan" : "Kenaikan Level"} Siswa
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Siswa: <strong>{approveAsesmenModal.siswa?.nama || approveAsesmenModal.siswa_nama}</strong> &bull;{" "}
+                        <span className="uppercase">{String(approveAsesmenModal.dari_level || "").replace("-", " ")}</span>{" "}
+                        →{" "}
+                        <strong className="uppercase text-purple-700">
+                          {isGraduation ? "Lulus Program AHE" : keLevel.replace("-", " ")}
+                        </strong>
+                      </p>
+                    </div>
+
+                    {isGraduation ? (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
+                        Ananda akan dinyatakan <strong>Lulus Program AHE</strong>, kursi kelas otomatis dilepas agar tersedia untuk siswa baru, serta badge &amp; sertifikat kelulusan akan diterbitkan.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 text-xs">
+                        <label className="block font-semibold text-slate-700">
+                          Penempatan Rombel Kelas Level Baru ({keLevel.replace("-", " ").toUpperCase()})
+                        </label>
+                        <select
+                          value={approveAsesmenKelasId}
+                          onChange={(e) => setApproveAsesmenKelasId(e.target.value)}
+                          className="w-full border border-slate-200 rounded-xl px-3 py-2 bg-white text-xs"
+                        >
+                          <option value="">Tetap di kelas saat ini (pindah manual nanti)</option>
+                          {eligibleNextClasses.map((k) => {
+                            const isSameTutor = k.guru_id && tutorPengajuId && k.guru_id === tutorPengajuId;
+                            return (
+                              <option key={k.id} value={k.id}>
+                                {isSameTutor ? "★ " : ""}{k.nama} ({k.siswa_count || 0}/{k.kapasitas || 2} Siswa) &bull; Tutor: {k.guru_nama || k.guru?.nama || "-"}
+                                {isSameTutor ? " (Tutor Sama)" : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        {eligibleNextClasses.length === 0 && (
+                          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                            Belum ada rombel kelas tersedia untuk level <strong className="uppercase">{keLevel.replace("-", " ")}</strong>. Kenaikan level tetap dapat disetujui, lalu pindahkan siswa setelah kelas dibuka.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="text-xs">
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Catatan Admin (Opsional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={approveAsesmenCatatan}
+                        onChange={(e) => setApproveAsesmenCatatan(e.target.value)}
+                        placeholder="Misal: Selamat atas kelulusan jenjang membaca!"
+                        className="w-full border border-slate-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setApproveAsesmenModal(null)}
+                        className="px-4 py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isProcessing}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60"
+                      >
+                        {isProcessing
+                          ? "Memproses..."
+                          : isGraduation
+                          ? "Setujui & Nyatakan Lulus"
+                          : "Setujui Kenaikan Level"}
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
+            </form>
           </div>
         </div>
       )}

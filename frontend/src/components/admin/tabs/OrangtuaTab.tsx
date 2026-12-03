@@ -5,6 +5,7 @@ import {
   Search,
   Phone,
   Edit,
+  Key,
   UserCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ interface OrangtuaTabProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   onOpenEditParent: (parent: OrangtuaAdminItem) => void;
+  onResetParentPassword?: (id: string, nama: string) => void;
 }
 
 export function OrangtuaTab({
@@ -23,6 +25,7 @@ export function OrangtuaTab({
   searchQuery,
   setSearchQuery,
   onOpenEditParent,
+  onResetParentPassword,
 }: OrangtuaTabProps) {
   return (
     <div className="space-y-6">
@@ -85,21 +88,28 @@ export function OrangtuaTab({
                       </div>
                     </td>
                     <td className="px-5 py-3.5">
-                      <div>
-                        <span className="font-mono text-foreground font-semibold block text-[11px]">
-                          {o.user_email || o.email || `${o.no_wa?.replace(/\D/g, "")}@ahe.id`}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={`mt-0.5 text-[9px] font-bold uppercase ${
-                            o.user_active
-                              ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
-                              : "bg-muted text-muted-foreground border-border"
-                          }`}
-                        >
-                          {o.user_active ? "Akun Aktif" : "Belum Aktif"}
-                        </Badge>
-                      </div>
+                      {(() => {
+                        const parentUser = (o as any).user;
+                        const resolvedEmail = parentUser?.email || o.user_email || o.email || `${o.no_wa?.replace(/\D/g, "")}@ahe.id`;
+                        const isActiveAccount = parentUser ? Boolean(parentUser.is_active) : Boolean(o.user_active);
+                        return (
+                          <div>
+                            <span className="font-mono text-foreground font-semibold block text-[11px]">
+                              {resolvedEmail}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={`mt-0.5 text-[9px] font-bold uppercase ${
+                                isActiveAccount
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                  : "bg-muted text-muted-foreground border-border"
+                              }`}
+                            >
+                              {isActiveAccount ? "Akun Aktif" : "Belum Aktif"}
+                            </Badge>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-5 py-3.5">
                       <a
@@ -136,16 +146,30 @@ export function OrangtuaTab({
                       {o.alamat || "-"}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => onOpenEditParent(o)}
-                        className="gap-1 font-semibold"
-                        title="Edit Data Wali Murid"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </Button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => onOpenEditParent(o)}
+                          className="gap-1 font-semibold"
+                          title="Edit Data Wali Murid"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </Button>
+                        {onResetParentPassword && (
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            onClick={() => onResetParentPassword(o.id, o.nama)}
+                            className="gap-1 font-semibold"
+                            title="Reset Kata Sandi Portal Wali Murid"
+                          >
+                            <Key className="w-3.5 h-3.5" />
+                            <span>Reset Sandi</span>
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

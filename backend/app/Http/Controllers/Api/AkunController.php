@@ -33,38 +33,73 @@ class AkunController extends Controller
 
     public function store(Request $request)
     {
+        $request->merge(['email' => strtolower(trim((string) $request->email))]);
+
         $request->validate([
             'nama' => 'required|string',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:6',
             'role' => 'required|in:admin,tutor,orangtua',
+            'no_wa' => 'nullable|string|max:30',
         ]);
 
-        $id = 'usr-' . $request->role . '-' . Str::random(6);
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        try {
+            $id = 'usr-' . $request->role . '-' . Str::random(6);
 
-        $user = User::create([
-            'id' => $id,
-            'name' => $request->nama,
-            'nama' => $request->nama,
-            'email' => $request->email,
-            'password' => Hash::make($request->password),
-            'role' => $request->role,
-            'is_active' => true,
-            'password_reset_required' => true,
-        ]);
-        $user->assignRole($request->role);
+            $user = User::create([
+                'id' => $id,
+                'name' => $request->nama,
+                'nama' => $request->nama,
+                'email' => $request->email,
+                'password' => Hash::make($request->password),
+                'role' => $request->role,
+                'is_active' => true,
+                'password_reset_required' => true,
+            ]);
+            $user->assignRole($request->role);
 
-        LogAktivitas::catat($request->user()?->id, 'buat_akun', "Membuat akun {$user->email} dengan role {$user->role}", $request->ip());
+            // Otomatis buat profil terkait agar akun tutor/orangtua tidak 404 saat login ke portal
+            if ($request->role === 'tutor') {
+                \App\Models\Guru::create([
+                    'id' => 'gru-' . Str::random(8),
+                    'user_id' => $user->id,
+                    'nama' => $request->nama,
+                    'no_wa' => $request->input('no_wa') ?: '-',
+                    'email' => $user->email,
+                    'spesialisasi' => ['pra-membaca', 'level-1'],
+                    'tanggal_gabung' => now()->toDateString(),
+                    'is_active' => true,
+                ]);
+            } elseif ($request->role === 'orangtua') {
+                \App\Models\Orangtua::create([
+                    'id' => 'ort-' . Str::random(8),
+                    'user_id' => $user->id,
+                    'nama' => $request->nama,
+                    'no_wa' => $request->input('no_wa') ?: '-',
+                    'email' => $user->email,
+                    'alamat' => '-',
+                    'hubungan' => 'ibu',
+                ]);
+            }
 
-        return response()->json([
-            'message' => 'Akun berhasil dibuat',
-            'data' => $user
-        ], 201);
+            LogAktivitas::catat($request->user()?->id, 'buat_akun', "Membuat akun {$user->email} dengan role {$user->role}", $request->ip());
+
+            \Illuminate\Support\Facades\DB::commit();
+
+            return response()->json([
+                'message' => 'Akun berhasil dibuat',
+                'data' => $user->load(['guru', 'orangtua'])
+            ], 201);
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            return response()->json(['error' => 'Gagal membuat akun: ' . $e->getMessage()], 500);
+        }
     }
 
     public function update(Request $request, $id)
     {
-        $user = User::find($id);
+        $user = User::with('guru')->find($id);
         if (!$user) return response()->json(['error' => 'User tidak ditemukan'], 404);
 
         $user->update($request->only(['nama', 'name', 'is_active', 'role']));
@@ -72,14 +107,24 @@ class AkunController extends Controller
             $user->syncRoles([$request->role]);
         }
 
+        if ($request->has('is_active')) {
+            $isActive = (bool) $request->is_active;
+            if ($user->guru) {
+                $user->guru->update(['is_active' => $isActive]);
+            }
+            if (!$isActive) {
+                $user->tokens()->delete();
+            }
+        }
+
         LogAktivitas::catat($request->user()?->id, 'update_akun', "Mengubah akun {$user->email}", $request->ip());
 
-        return response()->json(['message' => 'Akun berhasil diperbarui', 'data' => $user]);
+        return response()->json(['message' => 'Akun berhasil diperbarui', 'data' => $user->fresh(['roles', 'guru', 'orangtua'])]);
     }
 
     public function resetPassword(Request $request, $id)
     {
-        $user = User::find($id);
+        $user = User::with(['guru', 'orangtua'])->find($id);
         if (!$user) return response()->json(['error' => 'User tidak ditemukan'], 404);
 
         $newPassword = $request->new_password ?? 'ahe12345';
@@ -90,12 +135,23 @@ class AkunController extends Controller
             'failed_logins' => 0,
             'locked_until' => null,
         ]);
+        $user->tokens()->delete();
+
+        $noWa = $user->orangtua?->no_wa ?? $user->guru?->no_wa ?? '';
 
         LogAktivitas::catat($request->user()?->id, 'reset_password', "Reset password akun {$user->email}", $request->ip());
 
         return response()->json([
             'message' => "Password akun {$user->email} berhasil direset menjadi: {$newPassword}",
-            'new_password' => $newPassword
+            'new_password' => $newPassword,
+            'data' => [
+                'id' => $user->id,
+                'nama' => $user->nama ?? $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+                'password_baru' => $newPassword,
+                'no_wa' => $noWa,
+            ],
         ]);
     }
 

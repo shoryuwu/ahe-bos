@@ -83,7 +83,7 @@ class ModulController extends Controller
 
     public function siswaProgress(Request $request, $siswaId)
     {
-        $siswa = \App\Models\Siswa::with('orangtua')->find($siswaId);
+        $siswa = \App\Models\Siswa::with(['orangtua', 'kelas'])->find($siswaId);
         if (!$siswa) {
             return response()->json(['error' => 'Siswa tidak ditemukan'], 404);
         }
@@ -91,6 +91,12 @@ class ModulController extends Controller
         $user = $request->user();
         if ($user && $user->role === 'orangtua' && (!$siswa->orangtua || $siswa->orangtua->user_id !== $user->id)) {
             return response()->json(['error' => 'Anda tidak memiliki akses terhadap progres modul anak ini'], 403);
+        }
+        if ($user && $user->role === 'tutor') {
+            $guruId = $user->guru?->id ?? \App\Models\Guru::where('email', $user->email)->value('id');
+            if (!$guruId || !$siswa->kelas || $siswa->kelas->guru_id !== $guruId) {
+                return response()->json(['error' => 'Anda tidak memiliki akses terhadap progres modul siswa kelas lain'], 403);
+            }
         }
 
         $progress = ModulSiswa::with('modul')

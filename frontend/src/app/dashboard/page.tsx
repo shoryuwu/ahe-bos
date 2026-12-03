@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { usePublicSettings, formatIndonesianDate } from "@/hooks/usePublicSettings";
 import {
   Calendar as CalendarIcon,
   TrendingUp,
@@ -31,6 +33,7 @@ import {
   Trophy,
   Loader2,
   Users,
+  UserPlus,
   Sparkles,
   Award,
 } from "lucide-react";
@@ -70,11 +73,13 @@ function getYouTubeEmbedUrl(url?: string | null): string | null {
 }
 
 export default function ParentDashboard() {
+  const router = useRouter();
+  const settings = usePublicSettings();
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [selectedChildId, setSelectedChildId] = useState<string>("");
+  const [selectedTrialId, setSelectedTrialId] = useState<string | null>(null);
   const [showAllVocab, setShowAllVocab] = useState(false);
-  const [activeTab, setActiveTab] = useState("overview");
 
   // Video modal
   const [playingVideo, setPlayingVideo] = useState<any | null>(null);
@@ -83,18 +88,31 @@ export default function ParentDashboard() {
   async function loadData(childId?: string) {
     try {
       const token = localStorage.getItem("ahe_token");
-      const headers: HeadersInit = { Accept: "application/json" };
-      if (token) headers.Authorization = `Bearer ${token}`;
+      if (!token) {
+        router.replace("/login");
+        return;
+      }
+      const headers: HeadersInit = {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      };
 
       const url = childId
         ? `/api/dashboard/parent/me?siswa_id=${childId}`
         : "/api/dashboard/parent/me";
       const res = await fetch(url, { headers });
+      if (res.status === 401 || res.status === 403) {
+        localStorage.removeItem("ahe_token");
+        localStorage.removeItem("ahe_user");
+        document.cookie = "ahe_token=; path=/; max-age=0";
+        document.cookie = "ahe_role=; path=/; max-age=0";
+        router.replace("/login");
+        return;
+      }
       const json = await res.json();
 
       if (json.success && json.data) {
         setDashboardData(json.data);
-        // Set first child as default if no selection yet
         if (!selectedChildId && json.data.children?.length > 0) {
           setSelectedChildId(json.data.children[0].id);
         }
@@ -116,9 +134,16 @@ export default function ParentDashboard() {
   }, []);
 
   function handleSelectChild(id: string) {
+    setSelectedTrialId(null);
     setSelectedChildId(id);
+    setShowAllVocab(false);
     setLoading(true);
     loadData(id);
+  }
+
+  function handleSelectTrial(id: string) {
+    setSelectedTrialId(id);
+    setShowAllVocab(false);
   }
 
   if (loading) {
@@ -137,6 +162,302 @@ export default function ParentDashboard() {
   const ortu = dashboardData?.ortu;
   const children = dashboardData?.children || [];
   const child = dashboardData?.childDetail;
+  const trialRegistrations: {
+    id: string;
+    no_registrasi: string;
+    nama_anak: string;
+    program_nama?: string;
+    program_diminati?: string;
+    status: string;
+    status_trial?: string | null;
+    tanggal_trial?: string | null;
+    jam_trial?: string | null;
+    guru_trial_nama?: string | null;
+    guru_trial?: { nama?: string } | null;
+    rekomendasi_level?: string | null;
+    hasil_observasi_trial?: string | null;
+    catatan_admin?: string | null;
+  }[] = dashboardData?.trialRegistrations || [];
+
+  const hasRegularChildren = children.length > 0;
+  const totalKidsCount = children.length + trialRegistrations.length;
+  const activeTrial = selectedTrialId
+    ? trialRegistrations.find((t) => t.id === selectedTrialId) || null
+    : !child && trialRegistrations.length > 0
+    ? trialRegistrations[0]
+    : null;
+
+  const renderUnifiedSwitcher = () => (
+    <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      {totalKidsCount > 1 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-500 px-2 uppercase">
+            Pilih Ananda:
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {children.map((c: any) => {
+              const isSelected = !activeTrial && c.id === selectedChildId;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => handleSelectChild(c.id)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    isSelected
+                      ? "bg-purple-600 text-white shadow-sm"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {c.nama} ({String(c.level_saat_ini || "-").replace("-", " ").toUpperCase()})
+                </button>
+              );
+            })}
+            {trialRegistrations.map((tr) => {
+              const isSelected = activeTrial?.id === tr.id;
+              return (
+                <button
+                  key={tr.id}
+                  onClick={() => handleSelectTrial(tr.id)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    isSelected
+                      ? "bg-violet-600 text-white shadow-sm"
+                      : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
+                  }`}
+                >
+                  <span>{tr.nama_anak}</span>
+                  <span
+                    className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md ${
+                      isSelected
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-amber-200/80 text-amber-950"
+                    }`}
+                  >
+                    TRIAL
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 px-2 text-xs text-slate-600">
+          <Users className="w-4 h-4 text-purple-600 shrink-0" />
+          <span>
+            Punya adik atau kakak yang ingin ikut belajar di AHE? Daftarkan dengan akun ini.
+          </span>
+        </div>
+      )}
+
+      <Link
+        href="/daftar"
+        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold transition-colors shrink-0"
+      >
+        <UserPlus className="w-3.5 h-3.5" />
+        <span>Daftarkan Anak Lainnya</span>
+      </Link>
+    </div>
+  );
+
+  const renderTrialCard = (tr: (typeof trialRegistrations)[number]) => {
+    const isDone = tr.status_trial === "selesai";
+    const isAbsent = tr.status_trial === "tidak_hadir";
+    const isScheduled = tr.status_trial === "terjadwal";
+    const tutorName = tr.guru_trial_nama || tr.guru_trial?.nama || "Tutor AHE";
+
+    return (
+      <div
+        key={tr.id}
+        className="bg-white rounded-3xl border border-violet-200 shadow-sm overflow-hidden"
+      >
+        {/* Trial Header Banner */}
+        <div className="bg-linear-to-r from-violet-700 via-purple-600 to-fuchsia-600 p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center text-xl font-black shrink-0">
+              {tr.nama_anak?.charAt(0) || "T"}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">
+                  Status: Kelas Trial
+                </span>
+                <span className="text-[10px] font-mono font-bold bg-white/20 px-2 py-0.5 rounded-full">
+                  {tr.no_registrasi}
+                </span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold">{tr.nama_anak}</h2>
+              <p className="text-xs text-white/80">
+                Program Diminati: {tr.program_nama || tr.program_diminati || "-"}
+              </p>
+            </div>
+          </div>
+
+          <div className="self-start sm:self-center">
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase px-3 py-1.5 rounded-xl ${
+                tr.status === "ditunda"
+                  ? "bg-amber-400/25 text-amber-100 border border-amber-300/40"
+                  : isDone
+                  ? "bg-emerald-400/25 text-emerald-100 border border-emerald-300/40"
+                  : isAbsent
+                  ? "bg-orange-400/25 text-orange-100 border border-orange-300/40"
+                  : "bg-white/20 text-white border border-white/30"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {tr.status === "ditunda"
+                ? "Antrean Waiting List"
+                : isDone
+                ? "Observasi Selesai"
+                : isAbsent
+                ? "Perlu Jadwal Ulang"
+                : isScheduled
+                ? "Sesi Trial Terjadwal"
+                : "Menunggu Jadwal"}
+            </span>
+          </div>
+        </div>
+
+        {/* Trial Details Body */}
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                Tanggal Sesi Trial
+              </span>
+              <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                <CalendarIcon className="w-4 h-4 text-violet-600" />
+                {tr.tanggal_trial
+                  ? formatIndonesianDate(tr.tanggal_trial)
+                  : "Menunggu konfirmasi Admin"}
+              </span>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                Jam Pertemuan
+              </span>
+              <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-violet-600" />
+                {tr.jam_trial ? `${tr.jam_trial} WITA` : "-"}
+              </span>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                Tutor Pengampu
+              </span>
+              <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                <GraduationCap className="w-4 h-4 text-violet-600" />
+                {tutorName}
+              </span>
+            </div>
+          </div>
+
+          {tr.catatan_admin && (
+            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900">
+              <strong className="font-bold">Catatan Admin:</strong> {tr.catatan_admin}
+            </div>
+          )}
+
+          {tr.status === "ditunda" && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+              <strong>Status Antrean Waiting List:</strong> Ananda {tr.nama_anak} sedang masuk dalam daftar tunggu penempatan kelas reguler. Admin {settings.nama_bimbel} akan segera menghubungi Anda via WhatsApp saat kursi tersedia.
+            </div>
+          )}
+
+          {isDone ? (
+            <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <span>Hasil Observasi Kelas Trial — Ananda {tr.nama_anak}</span>
+                  </div>
+                  <p className="text-[11px] text-emerald-700 mt-0.5 pl-7">
+                    Dinilai oleh <strong>{tutorName}</strong>
+                    {tr.tanggal_trial ? ` • ${formatIndonesianDate(tr.tanggal_trial)}` : ""}
+                  </p>
+                </div>
+                {tr.rekomendasi_level && (
+                  <span className="text-xs font-extrabold uppercase px-3 py-1 rounded-full bg-emerald-600 text-white self-start shrink-0">
+                    Rekomendasi Level: {tr.rekomendasi_level.replace("-", " ")}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs sm:text-sm text-slate-700 bg-white/90 p-3.5 rounded-xl border border-emerald-100 leading-relaxed whitespace-pre-line">
+                {tr.hasil_observasi_trial ||
+                  `Ananda ${tr.nama_anak} telah menyelesaikan sesi Kelas Trial bersama ${tutorName} dengan baik.`}
+              </p>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <p className="text-[11px] text-emerald-800">
+                  {hasRegularChildren ? (
+                    <>
+                      Jika Bapak/Ibu cocok dan ingin melanjutkan ananda <strong>{tr.nama_anak}</strong> ke{" "}
+                      <strong>Program Reguler</strong>, hubungi Admin AHE untuk penempatan kelas tetap.
+                    </>
+                  ) : (
+                    <>
+                      Jika Bapak/Ibu cocok dan ingin melanjutkan ananda <strong>{tr.nama_anak}</strong> ke{" "}
+                      <strong>Program Reguler</strong>, hubungi Admin AHE untuk penempatan kelas tetap (akun portal ini akan otomatis aktif penuh).
+                    </>
+                  )}
+                </p>
+                <a
+                  href={`https://wa.me/${settings.kontak_wa}?text=${encodeURIComponent(
+                    `Halo Admin AHE Karang Joang, saya orang tua dari ${tr.nama_anak} (${tr.no_registrasi}). Kami sudah melihat hasil observasi Kelas Trial di portal dan ingin konfirmasi lanjut ke kelas Reguler.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shrink-0 shadow-xs transition-colors"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Lanjut Daftar Reguler via WA</span>
+                </a>
+              </div>
+            </div>
+          ) : isAbsent ? (
+            <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200 text-xs text-orange-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <strong className="block mb-0.5">Sesi Trial Belum Terlaksana</strong>
+                Ananda {tr.nama_anak} tercatat berhalangan hadir pada jadwal sebelumnya. Silakan hubungi Admin AHE untuk mengatur jadwal ulang 1x sesi trial gratis.
+              </div>
+              <a
+                href={`https://wa.me/${settings.kontak_wa}?text=${encodeURIComponent(
+                  `Halo Admin AHE Karang Joang, saya orang tua dari ${tr.nama_anak} (${tr.no_registrasi}). Mohon dibantu penjadwalan ulang sesi Kelas Trial.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0"
+              >
+                <span>Minta Jadwal Ulang</span>
+              </a>
+            </div>
+          ) : (
+            <div className="p-4 rounded-2xl bg-violet-50/70 border border-violet-200 text-xs text-violet-900 leading-relaxed">
+              <strong className="block mb-1">Informasi Kelas Trial — Ananda {tr.nama_anak}:</strong>
+              Ananda sedang dalam tahap <strong>Kelas Trial</strong>. Setelah sesi coba gratis selesai dilaksanakan, hasil observasi kemampuan membaca serta rekomendasi penempatan level dari Tutor akan otomatis tampil di halaman ini.
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  if (activeTrial) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <DashboardHeader
+          title={hasRegularChildren ? "Dashboard Perkembangan Belajar" : "Portal Kelas Trial AHE"}
+          subtitle={`Jadwal & observasi Kelas Trial ananda ${activeTrial.nama_anak} di ${settings.nama_bimbel}`}
+          userName={ortu?.nama || "Orang Tua"}
+          userRole="orangtua"
+        />
+        <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+          {renderUnifiedSwitcher()}
+          {renderTrialCard(activeTrial)}
+        </main>
+      </div>
+    );
+  }
 
   if (!child) {
     return (
@@ -222,26 +543,28 @@ export default function ParentDashboard() {
   const catatan: { id: string; tanggal: string; catatan: string; tipe: string; guru?: { nama: string } }[] = child.catatan ?? [];
   const kosakataRaw: { id: string; kata: string; kategori?: string; dikuasai: boolean }[] = child.kosakata ?? [];
 
-  // --- Kehadiran ---
-  const totalAbsensi = absensiList.length;
-  const hadirCount = absensiList.filter((a) => a.status === "hadir").length;
-  const izinCount  = absensiList.filter((a) => a.status === "izin").length;
-  const sakitCount = absensiList.filter((a) => a.status === "sakit").length;
-  const alphaCount = absensiList.filter((a) => a.status === "alpha").length;
+  // --- Kehadiran (gunakan ringkasan penuh dari backend agar tidak terpotong take(20)) ---
+  const summaryAbs = child.kehadiran_summary;
+  const totalAbsensi = summaryAbs ? summaryAbs.total : absensiList.length;
+  const hadirCount = summaryAbs ? summaryAbs.hadir : absensiList.filter((a) => a.status === "hadir").length;
+  const izinCount  = summaryAbs ? summaryAbs.izin : absensiList.filter((a) => a.status === "izin").length;
+  const sakitCount = summaryAbs ? summaryAbs.sakit : absensiList.filter((a) => a.status === "sakit").length;
+  const alphaCount = summaryAbs ? summaryAbs.alpha : absensiList.filter((a) => a.status === "alpha").length;
   const kehadiran = {
     hadir: hadirCount,
     total: totalAbsensi,
-    persentase: totalAbsensi > 0 ? Math.round((hadirCount / totalAbsensi) * 100) : 0,
+    persentase: summaryAbs
+      ? Math.round(summaryAbs.persen)
+      : totalAbsensi > 0
+      ? Math.round((hadirCount / totalAbsensi) * 100)
+      : 0,
     izin:  izinCount,
     sakit: sakitCount,
     alpha: alphaCount,
-    // Riwayat: combine absensi entries with their sesi info
     riwayat: absensiList.slice(0, 10).map((a) => ({
       id: a.id,
       status: a.status,
-      tanggal: a.sesi?.tanggal
-        ? new Date(a.sesi.tanggal).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })
-        : "-",
+      tanggal: a.sesi?.tanggal ? formatIndonesianDate(a.sesi.tanggal) : "-",
       materi: a.sesi?.materi ?? "-",
     })),
   };
@@ -288,58 +611,73 @@ export default function ParentDashboard() {
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <DashboardHeader
         title="Dashboard Perkembangan Belajar"
-        subtitle={`Monitoring ananda ${child.nama} di AHE Karang Joang`}
+        subtitle={`Monitoring ananda ${child.nama} di ${settings.nama_bimbel}`}
         userName={ortu?.nama || "Orang Tua"}
         userRole="orangtua"
       />
 
       <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-        {/* SIBLING SWITCHER (Anti-slop pattern from skill) */}
-        {children.length > 1 && (
-          <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-500 px-2 uppercase">
-              Pilih Ananda:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {children.map((c: any) => (
-                <button
-                  key={c.id}
-                  onClick={() => handleSelectChild(c.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    c.id === selectedChildId
-                      ? "bg-purple-600 text-white shadow-sm"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
-                >
-                  {c.nama} ({c.level_saat_ini.toUpperCase()})
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* UNIFIED SIBLING SWITCHER (Reguler + Trial dalam 1 bar) */}
+        {renderUnifiedSwitcher()}
 
         {/* HERO CHILD PROFILE BANNER */}
         <div className="bg-linear-to-r from-purple-700 via-fuchsia-600 to-orange-500 rounded-3xl p-6 sm:p-8 text-white shadow-lg shadow-purple-700/15 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/20 backdrop-blur-xs border-2 border-white/40 flex items-center justify-center text-2xl font-black text-white shadow-inner">
-              {child.nama.charAt(0)}
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/20 backdrop-blur-xs border-2 border-white/40 flex items-center justify-center text-2xl font-black text-white shadow-inner shrink-0">
+              {child.nama?.charAt(0) || "A"}
             </div>
             <div>
-              <div className="flex items-center gap-2 mb-1">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider bg-white/25 px-2.5 py-0.5 rounded-full">
-                  {child.level_saat_ini.toUpperCase()}
+                  {String(child.level_saat_ini || "-").replace("-", " ").toUpperCase()}
                 </span>
-                <span className="text-[10px] font-bold bg-emerald-400/30 text-emerald-100 px-2 py-0.5 rounded-full">
-                  Status: {child.status.toUpperCase()}
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    child.status === "lulus"
+                      ? "bg-amber-400 text-amber-950"
+                      : child.status === "nonaktif"
+                      ? "bg-slate-900/40 text-slate-200"
+                      : "bg-emerald-400/30 text-emerald-100"
+                  }`}
+                >
+                  {child.status === "lulus"
+                    ? "LULUS PROGRAM AHE"
+                    : `Status: ${String(child.status || "aktif").toUpperCase()}`}
                 </span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 {child.nama}
               </h2>
-              <p className="text-xs text-white/80 mt-1">
-                Kelas: {child.kelas?.nama || "Menunggu Kelas"} • Tutor:{" "}
-                {child.tutor?.nama || "AHE Staff"}
+              <p className="text-xs text-white/85 mt-1">
+                {child.status === "lulus" ? (
+                  <>
+                    Telah menuntaskan bimbingan{child.kelas?.nama ? ` (${child.kelas.nama})` : ""} &bull; Tutor:{" "}
+                    {child.tutor?.nama || "Tutor AHE"}
+                  </>
+                ) : (
+                  <>
+                    Kelas: {child.kelas?.nama || "Menunggu Penempatan Kelas"} &bull; Tutor:{" "}
+                    {child.tutor?.nama || "Belum Ditentukan"}
+                  </>
+                )}
               </p>
+              {child.status === "aktif" && child.kelas && (
+                <p className="text-[11px] text-white/80 mt-1 flex items-center gap-1.5 flex-wrap">
+                  <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Jadwal:{" "}
+                    <strong>
+                      {Array.isArray(child.kelas.jadwal_hari) && child.kelas.jadwal_hari.length > 0
+                        ? child.kelas.jadwal_hari.join(", ")
+                        : "-"}
+                    </strong>{" "}
+                    &bull;{" "}
+                    <strong className="font-mono">
+                      {(child.kelas.jam_mulai || "-").slice(0, 5)}–{(child.kelas.jam_selesai || "-").slice(0, 5)} WITA
+                    </strong>
+                  </span>
+                </p>
+              )}
             </div>
           </div>
 
@@ -459,7 +797,9 @@ export default function ParentDashboard() {
                     Grafik 5 Dimensi Kemampuan Membaca
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Evaluasi terkini ({indikator.bulan}) berdasarkan pengamatan tutor
+                    {indikator.bulan && indikator.bulan !== "-"
+                      ? `Evaluasi terkini (${indikator.bulan}) berdasarkan pengamatan tutor`
+                      : "Belum ada evaluasi bulanan dari tutor"}
                   </p>
                 </div>
               </div>
@@ -505,45 +845,76 @@ export default function ParentDashboard() {
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
                     Ujian Kenaikan Jenjang (Asesmen)
                   </span>
-                  {asesmenList.map((asm) => (
+                  {asesmenList.map((asm) => {
+                    const isApproved = asm.status === "disetujui";
+                    const isRejected = asm.status === "ditolak";
+                    return (
                     <div
                       key={asm.id}
-                      className="p-4 rounded-2xl bg-linear-to-r from-emerald-50/80 to-teal-50/60 border border-emerald-200/80 text-xs space-y-2"
+                      className={`p-4 rounded-2xl border text-xs space-y-2 ${
+                        isApproved
+                          ? "bg-linear-to-r from-emerald-50/80 to-teal-50/60 border-emerald-200/80"
+                          : isRejected
+                          ? "bg-rose-50/70 border-rose-200/80"
+                          : "bg-amber-50/70 border-amber-200/80"
+                      }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <CheckCircle2
+                            className={`w-4 h-4 shrink-0 ${
+                              isApproved
+                                ? "text-emerald-600"
+                                : isRejected
+                                ? "text-rose-600"
+                                : "text-amber-600"
+                            }`}
+                          />
                           <span className="font-bold text-slate-900 capitalize">
-                            Lulus Asesmen: {asm.dari_level} &rarr; {asm.ke_level}
+                            {isApproved
+                              ? "Lulus Asesmen"
+                              : isRejected
+                              ? "Belum Lulus Asesmen"
+                              : "Menunggu Verifikasi Asesmen"}
+                            : {asm.dari_level} &rarr; {asm.ke_level}
                           </span>
                         </div>
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full text-white ${
+                            isApproved
+                              ? "bg-emerald-600"
+                              : isRejected
+                              ? "bg-rose-600"
+                              : "bg-amber-500"
+                          }`}
+                        >
                           {asm.status}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 py-1 text-center">
-                        <div className="p-2 rounded-xl bg-white/80 border border-emerald-100">
+                        <div className="p-2 rounded-xl bg-white/80 border border-slate-200/70">
                           <span className="text-[10px] text-slate-500 block">Praktik Membaca</span>
                           <span className="text-sm font-extrabold text-emerald-700">{asm.nilai_praktik} / 100</span>
                         </div>
-                        <div className="p-2 rounded-xl bg-white/80 border border-emerald-100">
+                        <div className="p-2 rounded-xl bg-white/80 border border-slate-200/70">
                           <span className="text-[10px] text-slate-500 block">Tes Tertulis/Fonik</span>
                           <span className="text-sm font-extrabold text-teal-700">{asm.nilai_tertulis} / 100</span>
                         </div>
-                        <div className="p-2 rounded-xl bg-white/80 border border-emerald-100 col-span-2 sm:col-span-1">
+                        <div className="p-2 rounded-xl bg-white/80 border border-slate-200/70 col-span-2 sm:col-span-1">
                           <span className="text-[10px] text-slate-500 block">Tutor Penguji</span>
                           <span className="text-xs font-bold text-slate-800 line-clamp-1">{asm.guru?.nama || "Tutor AHE"}</span>
                         </div>
                       </div>
 
                       {asm.catatan_evaluasi && (
-                        <p className="text-[11px] text-slate-700 italic bg-white/60 p-2.5 rounded-xl border border-emerald-100/60">
+                        <p className="text-[11px] text-slate-700 italic bg-white/60 p-2.5 rounded-xl border border-slate-200/60 whitespace-pre-line">
                           &ldquo;{asm.catatan_evaluasi}&rdquo;
                         </p>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -691,33 +1062,39 @@ export default function ParentDashboard() {
                     Kata-kata yang telah lancar dibaca ananda secara mandiri
                   </p>
                 </div>
-                {kosakata.daftar.length > 8 && (
+                {kosakata.daftar.length > 10 && (
                   <button
                     onClick={() => setShowAllVocab(!showAllVocab)}
-                    className="text-xs font-bold text-purple-600 hover:underline"
+                    className="text-xs font-bold text-purple-600 hover:underline cursor-pointer"
                   >
                     {showAllVocab ? "Ringkas" : "Lihat Semua"}
                   </button>
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-2">
-                {(showAllVocab ? kosakata.daftar : kosakata.daftar.slice(0, 10)).map(
-                  (voc: any) => (
-                    <span
-                      key={voc.id}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
-                        voc.dikuasai
-                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {voc.dikuasai && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
-                      {voc.kata}
-                    </span>
-                  )
-                )}
-              </div>
+              {kosakata.daftar.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2">
+                  Belum ada catatan kosakata yang dikuasai ananda.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {(showAllVocab ? kosakata.daftar : kosakata.daftar.slice(0, 10)).map(
+                    (voc: any) => (
+                      <span
+                        key={voc.id}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+                          voc.dikuasai
+                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {voc.dikuasai && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                        {voc.kata}
+                      </span>
+                    )
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Galeri Rekaman Video Sesi Belajar Anak */}
@@ -794,23 +1171,29 @@ export default function ParentDashboard() {
               </h3>
 
               <div className="grid grid-cols-1 gap-2.5">
-                {pencapaian.map((b: any) => (
-                  <div
-                    key={b.id}
-                    className="p-3 rounded-2xl bg-amber-50/60 border border-amber-200/60 flex items-center gap-3"
-                  >
-                    <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                      <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
+                {pencapaian.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    Belum ada badge pencapaian. Badge akan otomatis muncul saat ananda lulus level atau meraih prestasi khusus.
+                  </p>
+                ) : (
+                  pencapaian.map((b: any) => (
+                    <div
+                      key={b.id}
+                      className="p-3 rounded-2xl bg-amber-50/60 border border-amber-200/60 flex items-center gap-3"
+                    >
+                      <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 text-lg">
+                        {b.ikon || <Star className="w-5 h-5 fill-amber-500 text-amber-500" />}
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900">{b.nama_badge}</h4>
+                        <p className="text-[11px] text-slate-600">{b.deskripsi}</p>
+                        <span className="text-[10px] text-amber-700 font-semibold block mt-0.5">
+                          Diraih pada {formatIndonesianDate(b.tanggal_raih)}
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900">{b.nama_badge}</h4>
-                      <p className="text-[11px] text-slate-600">{b.deskripsi}</p>
-                      <span className="text-[10px] text-amber-700 font-semibold block mt-0.5">
-                        Diraih pada {b.tanggal_raih}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -867,8 +1250,10 @@ export default function ParentDashboard() {
                       className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-xs space-y-1.5"
                     >
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-bold text-slate-900">{c.guru_nama}</span>
-                        <span className="text-slate-400">{c.tanggal}</span>
+                        <span className="font-bold text-slate-900">
+                          {c.guru?.nama || c.guru_nama || "Tutor AHE"}
+                        </span>
+                        <span className="text-slate-400">{formatIndonesianDate(c.tanggal)}</span>
                       </div>
                       <p className="text-slate-700 leading-relaxed">{c.catatan}</p>
                       <span className="text-[10px] font-bold uppercase text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md inline-block">
@@ -888,25 +1273,33 @@ export default function ParentDashboard() {
               </h3>
 
               <div className="divide-y divide-slate-100 text-xs">
-                {kehadiran.riwayat.map((att: any) => (
-                  <div key={att.id} className="py-2.5 flex items-center justify-between">
-                    <div>
-                      <span className="font-bold text-slate-900 block">{att.materi}</span>
-                      <span className="text-[10px] text-slate-400">{att.tanggal}</span>
+                {kehadiran.riwayat.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    Belum ada riwayat pertemuan sesi belajar yang tercatat.
+                  </p>
+                ) : (
+                  kehadiran.riwayat.map((att: any) => (
+                    <div key={att.id} className="py-2.5 flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-slate-900 block">{att.materi}</span>
+                        <span className="text-[10px] text-slate-400">{att.tanggal}</span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          att.status === "hadir"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : att.status === "izin"
+                            ? "bg-amber-100 text-amber-800"
+                            : att.status === "sakit"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-rose-100 text-rose-800"
+                        }`}
+                      >
+                        {att.status}
+                      </span>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                        att.status === "hadir"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : att.status === "izin"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-rose-100 text-rose-800"
-                      }`}
-                    >
-                      {att.status}
-                    </span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>

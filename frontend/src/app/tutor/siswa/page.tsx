@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Users, Search, Plus, MessageSquare, Loader2, Award, Calendar, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { Users, Search, MessageSquare, Loader2, Award, FileText, CheckCircle2 } from "lucide-react";
 
 export default function TutorSiswaPage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -85,8 +86,8 @@ export default function TutorSiswaPage() {
 
   const filtered = students.filter(
     (s) =>
-      s.nama.toLowerCase().includes(search.toLowerCase()) ||
-      (s.orangtua && s.orangtua.nama.toLowerCase().includes(search.toLowerCase()))
+      (s.nama || "").toLowerCase().includes(search.toLowerCase()) ||
+      (s.orangtua?.nama || "").toLowerCase().includes(search.toLowerCase())
   );
 
   if (loading) {
@@ -136,58 +137,93 @@ export default function TutorSiswaPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filtered.map((s) => (
-          <div
-            key={s.id}
-            className="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4 hover:shadow-md transition-shadow"
-          >
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-full">
-                  {s.level_saat_ini}
-                </span>
-                <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg">
-                  {s.kehadiran_persen ?? 100}% Hadir
-                </span>
+      {filtered.length === 0 ? (
+        <div className="bg-white rounded-3xl p-10 border border-slate-200 text-center space-y-2 shadow-sm">
+          <Users className="w-10 h-10 text-slate-300 mx-auto" />
+          <h3 className="text-sm font-bold text-slate-700">
+            {search.trim()
+              ? "Siswa tidak ditemukan"
+              : "Belum ada siswa binaan aktif di kelas Anda"}
+          </h3>
+          <p className="text-xs text-slate-500">
+            {search.trim()
+              ? `Tidak ada nama siswa atau wali yang cocok dengan pencarian "${search}".`
+              : "Siswa akan tampil otomatis setelah Admin menempatkan peserta didik ke kelas Anda."}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtered.map((s) => (
+            <div
+              key={s.id}
+              className="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between space-y-4 hover:shadow-md transition-shadow"
+            >
+              <div>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-full">
+                    {s.level_saat_ini || "-"}
+                  </span>
+                  <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg">
+                    {s.kehadiran_persen ?? 100}% Hadir
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 mt-3">
+                  <div className="w-12 h-12 rounded-2xl bg-fuchsia-100 text-fuchsia-800 font-extrabold flex items-center justify-center text-base shrink-0">
+                    {(s.nama || "?").charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900 truncate">{s.nama}</h4>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Wali: {s.orangtua?.nama || "-"} ({s.orangtua?.no_wa || "-"})
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs flex justify-between">
+                  <span className="text-slate-500">Kelas:</span>
+                  <span className="font-semibold text-slate-800">{s.kelas?.nama || "Belum ada kelas"}</span>
+                </div>
               </div>
 
-              <div className="flex items-center gap-3 mt-3">
-                <div className="w-12 h-12 rounded-2xl bg-fuchsia-100 text-fuchsia-800 font-extrabold flex items-center justify-center text-base">
-                  {s.nama.charAt(0)}
+              <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-purple-700">
+                    Progress: {s.progress_persen ?? 0}%
+                  </span>
+                  <button
+                    onClick={() => {
+                      setNoteError(null);
+                      setSelectedStudent(s);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-800 font-bold text-xs transition-colors cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    Kirim Catatan
+                  </button>
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">{s.nama}</h4>
-                  <p className="text-[11px] text-slate-500">
-                    Wali: {s.orangtua?.nama || "-"} ({s.orangtua?.no_wa || "-"})
-                  </p>
-                </div>
-              </div>
 
-              <div className="mt-3 bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs flex justify-between">
-                <span className="text-slate-500">Kelas:</span>
-                <span className="font-semibold text-slate-800">{s.kelas?.nama || "Belum ada kelas"}</span>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/laporan/rapor/${s.id}`}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-[11px] transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-purple-600" />
+                    Rapor A4
+                  </Link>
+                  <Link
+                    href={`/laporan/sertifikat/${s.id}`}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-semibold text-[11px] transition-colors"
+                  >
+                    <Award className="w-3.5 h-3.5 text-amber-600" />
+                    Sertifikat
+                  </Link>
+                </div>
               </div>
             </div>
-
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-xs font-semibold text-purple-700">
-                Progress: {s.progress_persen ?? 80}%
-              </span>
-              <button
-                onClick={() => {
-                  setNoteError(null);
-                  setSelectedStudent(s);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-800 font-bold text-xs transition-colors cursor-pointer"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                Kirim Catatan
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Note Modal */}
       {selectedStudent && (

@@ -85,7 +85,7 @@ export function HeroSection() {
 
             {/* CTA Buttons */}
             <div className="flex flex-col sm:flex-row gap-3">
-              <Link href="/daftar">
+              <Link href="/daftar?tipe=reguler">
                 <Button
                   size="lg"
                   className="bg-[var(--ahe-orange)] hover:bg-[var(--ahe-orange)]/90 text-white shadow-xl hover:shadow-2xl transition-all group gap-2 w-full sm:w-auto"

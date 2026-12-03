@@ -41,6 +41,7 @@ Route::get('/testimoni', [CmsController::class, 'getTestimoni']);
 Route::get('/faq', [CmsController::class, 'getFaq']);
 Route::get('/program', [ProgramController::class, 'index']);
 Route::get('/program/{id}', [ProgramController::class, 'show']);
+Route::get('/kelas/publik', [KelasController::class, 'publicSchedule']);
 Route::get('/pengaturan', [CmsController::class, 'getPengaturan']);
 
 /*
@@ -48,15 +49,12 @@ Route::get('/pengaturan', [CmsController::class, 'getPengaturan']);
 | Protected Routes (Sanctum Authentication)
 |--------------------------------------------------------------------------
 */
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Auth & Profile
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::put('/auth/password', [AuthController::class, 'changePassword']);
-
-    // File Upload
-    Route::post('/upload', [UploadController::class, 'upload']);
 
     // Notifikasi
     Route::get('/notifikasi', [NotifikasiController::class, 'index']);
@@ -82,7 +80,6 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Absensi
     Route::get('/absensi/siswa/{id}', [AbsensiController::class, 'rekapSiswa']);
-    Route::get('/absensi/kelas/{id}', [AbsensiController::class, 'rekapKelas']);
 
     // Progress Indikator & Kosakata
     Route::get('/progress-indikator/siswa/{id}', [ProgressIndikatorController::class, 'show']);
@@ -94,20 +91,24 @@ Route::middleware('auth:sanctum')->group(function () {
     // Parent Dashboard
     Route::get('/dashboard/parent/me', [DashboardController::class, 'parentMe']);
 
-    // Tutor Features
-    Route::get('/dashboard/tutor/jadwal', [DashboardController::class, 'tutorJadwal']);
-    Route::post('/sesi', [SesiBelajarController::class, 'store']);
-    Route::put('/sesi/{id}', [SesiBelajarController::class, 'update']);
-    Route::put('/sesi/{id}/batalkan', [SesiBelajarController::class, 'batalkan']);
-    Route::put('/sesi/{id}/pengganti', [SesiBelajarController::class, 'setPengganti']);
-    Route::put('/progress-indikator/siswa/{id}', [ProgressIndikatorController::class, 'update']);
-    Route::post('/kosakata', [KosakataController::class, 'store']);
-    Route::put('/kosakata/{id}', [KosakataController::class, 'update']);
-    Route::post('/asesmen', [AsesmenController::class, 'store']);
-    Route::post('/catatan-guru', [CatatanGuruController::class, 'store']);
-    Route::put('/catatan-guru/{id}', [CatatanGuruController::class, 'update']);
-    Route::delete('/catatan-guru/{id}', [CatatanGuruController::class, 'destroy']);
-    Route::post('/pencapaian', [PencapaianController::class, 'store']);
+    // Tutor & Admin Features (Role: tutor or admin)
+    Route::middleware('role:tutor|admin')->group(function () {
+        Route::post('/upload', [UploadController::class, 'upload']);
+        Route::get('/dashboard/tutor/jadwal', [DashboardController::class, 'tutorJadwal']);
+        Route::get('/absensi/kelas/{id}', [AbsensiController::class, 'rekapKelas']);
+        Route::post('/sesi', [SesiBelajarController::class, 'store']);
+        Route::put('/sesi/{id}', [SesiBelajarController::class, 'update']);
+        Route::put('/sesi/{id}/batalkan', [SesiBelajarController::class, 'batalkan']);
+        Route::put('/progress-indikator/siswa/{id}', [ProgressIndikatorController::class, 'update']);
+        Route::post('/kosakata', [KosakataController::class, 'store']);
+        Route::put('/kosakata/{id}', [KosakataController::class, 'update']);
+        Route::post('/asesmen', [AsesmenController::class, 'store']);
+        Route::post('/catatan-guru', [CatatanGuruController::class, 'store']);
+        Route::put('/catatan-guru/{id}', [CatatanGuruController::class, 'update']);
+        Route::delete('/catatan-guru/{id}', [CatatanGuruController::class, 'destroy']);
+        Route::post('/pencapaian', [PencapaianController::class, 'store']);
+        Route::put('/pendaftaran/{id}/observasi-trial', [PendaftaranController::class, 'observasiTrial']);
+    });
 
     // Modul Progress
     Route::get('/modul', [ModulController::class, 'index']);
@@ -149,6 +150,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/kelas', [KelasController::class, 'store']);
         Route::put('/kelas/{id}', [KelasController::class, 'update']);
         Route::delete('/kelas/{id}', [KelasController::class, 'destroy']);
+        Route::put('/sesi/{id}/pengganti', [SesiBelajarController::class, 'setPengganti']);
 
         // Program Management
         Route::post('/program', [ProgramController::class, 'store']);
@@ -158,6 +160,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Pendaftaran Management
         Route::get('/pendaftaran', [PendaftaranController::class, 'index']);
         Route::get('/pendaftaran/{id}', [PendaftaranController::class, 'show']);
+        Route::put('/pendaftaran/{id}/jadwal-trial', [PendaftaranController::class, 'jadwalTrial']);
         Route::put('/pendaftaran/{id}/terima', [PendaftaranController::class, 'terima']);
         Route::put('/pendaftaran/{id}/tolak', [PendaftaranController::class, 'tolak']);
         Route::put('/pendaftaran/{id}/tunda', [PendaftaranController::class, 'tunda']);

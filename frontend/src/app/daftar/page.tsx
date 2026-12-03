@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   BookOpen,
@@ -23,9 +24,10 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { Footer } from "@/components/shared/Footer";
-import { CONTACT_INFO } from "@/constants";
+import { usePublicSettings } from "@/hooks/usePublicSettings";
 
 export default function DaftarPage() {
+  const settings = usePublicSettings();
   const [activeTab, setActiveTab] = useState<"daftar" | "cek">("daftar");
 
   // Multi-step form state
@@ -41,35 +43,141 @@ export default function DaftarPage() {
     pesan: string;
   } | null>(null);
 
-  // Form Fields with safe initial state
-  const [formData, setFormData] = useState(() => {
-    let initialTipe = "trial";
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const tipe = params.get("tipe");
-      if (tipe === "reguler") initialTipe = "reguler";
-      if (tipe === "trial") initialTipe = "trial";
-    }
-    return {
-      tipe_pendaftaran: initialTipe,
-      // Step 1: Anak
-      nama_anak: "",
-      tempat_lahir: "Balikpapan",
-      tanggal_lahir: "",
-      jenis_kelamin: "L",
-      pengalaman: "Belum pernah les membaca",
-      // Step 2: Ortu
-      nama_ortu: "",
-      no_wa_ortu: "",
-      email_ortu: "",
-      alamat: "",
-      hubungan: "ibu",
-      // Step 3: Program & Jadwal
-      program_diminati: "prg-001",
-      preferensi_jadwal: "pagi",
-      sumber_info: "Instagram",
-    };
+  // Form Fields with hydration-safe initial state
+  const [formData, setFormData] = useState({
+    tipe_pendaftaran: "reguler",
+    // Step 1: Anak
+    nama_anak: "",
+    tempat_lahir: "Balikpapan",
+    tanggal_lahir: "",
+    jenis_kelamin: "L",
+    pengalaman: "Belum pernah les membaca",
+    // Step 2: Ortu
+    nama_ortu: "",
+    no_wa_ortu: "",
+    email_ortu: "",
+    alamat: "",
+    hubungan: "ibu",
+    // Step 3: Program & Jadwal
+    program_diminati: "prg-001",
+    selected_kelas_id: "",
+    preferensi_jadwal: "Menunggu jadwal kelas dibuka Admin",
+    sumber_info: "Instagram",
   });
+
+  const [programPreselectedFromQuery, setProgramPreselectedFromQuery] = useState(false);
+  const [loggedInParentInfo, setLoggedInParentInfo] = useState<{
+    nama: string;
+    email: string;
+  } | null>(null);
+  const [publicClasses, setPublicClasses] = useState<{
+    id: string;
+    nama: string;
+    program_id: string;
+    program_kode?: string;
+    program_nama?: string;
+    guru_nama: string;
+    jadwal_hari: string[];
+    jam_mulai: string;
+    jam_selesai: string;
+    sesi_waktu: "pagi" | "siang";
+    kapasitas: number;
+    terisi: number;
+    sisa_kuota: number;
+    tersedia: boolean;
+  }[]>([]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tipe = params.get("tipe");
+    const prog = params.get("program");
+    const slugToProgId: Record<string, string> = {
+      "pra-membaca": "prg-001",
+      "level-1": "prg-002",
+      "level-2": "prg-003",
+      "level-3": "prg-004",
+      "lanjutan": "prg-005",
+      "prg-001": "prg-001",
+      "prg-002": "prg-002",
+      "prg-003": "prg-003",
+      "prg-004": "prg-004",
+      "prg-005": "prg-005",
+    };
+
+    if (prog && slugToProgId[prog]) {
+      setProgramPreselectedFromQuery(true);
+    }
+
+    if (tipe === "reguler" || tipe === "trial" || (prog && slugToProgId[prog])) {
+      setFormData((prev) => ({
+        ...prev,
+        ...(tipe === "reguler" || tipe === "trial" ? { tipe_pendaftaran: tipe } : {}),
+        ...(prog && slugToProgId[prog] ? { program_diminati: slugToProgId[prog] } : {}),
+      }));
+    }
+
+    // Muat jadwal kelas aktif (read-only publik) untuk panduan pilih waktu
+    fetch("/api/kelas/publik", { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data)) {
+          setPublicClasses(json.data);
+        }
+      })
+      .catch(() => {});
+
+    // Auto-isi data orang tua jika wali murid sedang login (memudahkan pendaftaran adik/kakak)
+    const token = localStorage.getItem("ahe_token");
+    if (token) {
+      fetch("/api/auth/me", {
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          const userData = json?.data || json?.user;
+          if (userData?.role === "orangtua" && userData?.profile) {
+            const p = userData.profile;
+            const resolvedEmail = p.email || userData.email || "";
+            setLoggedInParentInfo({
+              nama: p.nama || userData.nama || "Wali Murid",
+              email: resolvedEmail,
+            });
+            setFormData((prev) => ({
+              ...prev,
+              nama_ortu: prev.nama_ortu || p.nama || userData.nama || "",
+              no_wa_ortu: prev.no_wa_ortu || (p.no_wa && p.no_wa !== "-" ? p.no_wa : ""),
+              email_ortu: prev.email_ortu || resolvedEmail,
+              alamat: prev.alamat || (p.alamat && p.alamat !== "-" ? p.alamat : ""),
+              hubungan: p.hubungan || prev.hubungan || "ibu",
+            }));
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  // Sinkronkan jadwal terpilih setiap kali program_diminati atau daftar kelas berubah
+  useEffect(() => {
+    const matching = publicClasses.filter((k) => k.program_id === formData.program_diminati);
+    if (matching.length > 0) {
+      const alreadyValid = matching.find((k) => k.id === formData.selected_kelas_id);
+      if (!alreadyValid) {
+        const chosen = matching.find((k) => k.tersedia) || matching[0];
+        const label = `${chosen.nama} (${chosen.jadwal_hari.join(", ")} • ${chosen.jam_mulai}–${chosen.jam_selesai} WITA)`;
+        setFormData((prev) => ({
+          ...prev,
+          selected_kelas_id: chosen.id,
+          preferensi_jadwal: label,
+        }));
+      }
+    } else if (formData.selected_kelas_id) {
+      setFormData((prev) => ({
+        ...prev,
+        selected_kelas_id: "",
+        preferensi_jadwal: "Menunggu jadwal kelas dibuka Admin",
+      }));
+    }
+  }, [formData.program_diminati, publicClasses, formData.selected_kelas_id]);
 
   // Cek Status state
   const [searchNoReg, setSearchNoReg] = useState("");
@@ -80,6 +188,12 @@ export default function DaftarPage() {
     nama_anak: string;
     program_diminati: string;
     status: string;
+    status_trial?: string | null;
+    tanggal_trial?: string | null;
+    jam_trial?: string | null;
+    guru_trial_nama?: string | null;
+    rekomendasi_level?: string | null;
+    hasil_observasi_trial?: string | null;
     keterangan: string;
     tanggal_daftar: string;
   } | null>(null);
@@ -104,6 +218,22 @@ export default function DaftarPage() {
     return age;
   }
 
+  function getRecommendedProgramId(age: number | null, pengalaman: string): string {
+    if (pengalaman === "Belum pernah les membaca") {
+      return "prg-001";
+    }
+    if (pengalaman === "Sudah hafal beberapa huruf") {
+      return age !== null && age >= 5 ? "prg-002" : "prg-001";
+    }
+    if (pengalaman === "Bisa mengeja suku kata mudah") {
+      return age !== null && age <= 4 ? "prg-002" : "prg-003";
+    }
+    // "Pernah les di tempat lain"
+    if (age !== null && age <= 4) return "prg-002";
+    if (age !== null && age === 5) return "prg-003";
+    return "prg-004";
+  }
+
   function validateStep(currentStep: number) {
     setError(null);
     if (currentStep === 1) {
@@ -116,7 +246,7 @@ export default function DaftarPage() {
         return false;
       }
       const age = calculateAge(formData.tanggal_lahir);
-      if (age !== null && (age < 3 || age > 9)) {
+      if (age !== null && (age < 3 || age > 8)) {
         setError("Program AHE ditujukan untuk anak usia 3 hingga 8 tahun.");
         return false;
       }
@@ -148,6 +278,11 @@ export default function DaftarPage() {
 
   function nextStep() {
     if (validateStep(step)) {
+      if (step === 1 && !programPreselectedFromQuery) {
+        const age = calculateAge(formData.tanggal_lahir);
+        const recommended = getRecommendedProgramId(age, formData.pengalaman);
+        setFormData((prev) => ({ ...prev, program_diminati: recommended }));
+      }
       if (step < 3) {
         setStep((prev) => prev + 1);
         window.scrollTo({ top: 120, behavior: "smooth" });
@@ -249,13 +384,19 @@ export default function DaftarPage() {
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform">
-              <BookOpen className="w-5 h-5" />
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <div className="w-10 h-10 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <Image
+                src="/logo.png"
+                alt="AHE Logo"
+                width={40}
+                height={40}
+                className="object-contain"
+              />
             </div>
             <div>
               <span className="block text-base font-black text-slate-900 tracking-tight leading-tight">
-                AHE Karang Joang
+                {settings.nama_bimbel || "AHE Karangjoang"}
               </span>
               <span className="block text-xs font-semibold text-purple-700">
                 Penerimaan Siswa Baru (PPDB)
@@ -400,7 +541,7 @@ export default function DaftarPage() {
                   {/* Actions */}
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                     <a
-                      href={`https://wa.me/6281234567890?text=${encodeURIComponent(
+                      href={`https://wa.me/${settings.kontak_wa}?text=${encodeURIComponent(
                         successData.tipe_pendaftaran === "trial"
                           ? `Halo Admin AHE Karang Joang, saya telah mendaftar kelas trial gratis untuk ananda ${successData.nama_anak} dengan No. Registrasi: ${successData.no_registrasi}. Mohon konfirmasi jadwal trial-nya. Terima kasih.`
                           : `Halo Admin AHE Karang Joang, saya telah mendaftar online untuk ananda ${successData.nama_anak} dengan No. Registrasi: ${successData.no_registrasi}. Mohon konfirmasinya. Terima kasih.`
@@ -416,22 +557,18 @@ export default function DaftarPage() {
                       onClick={() => {
                         setSuccessData(null);
                         setStep(1);
-                        setFormData({
-                          tipe_pendaftaran: "trial",
+                        setFormData((prev) => ({
+                          ...prev,
+                          tipe_pendaftaran: "reguler",
                           nama_anak: "",
                           tempat_lahir: "Balikpapan",
                           tanggal_lahir: "",
                           jenis_kelamin: "L",
                           pengalaman: "Belum pernah les membaca",
-                          nama_ortu: "",
-                          no_wa_ortu: "",
-                          email_ortu: "",
-                          alamat: "",
-                          hubungan: "ibu",
                           program_diminati: "prg-001",
-                          preferensi_jadwal: "pagi",
-                          sumber_info: "Instagram",
-                        });
+                          selected_kelas_id: "",
+                          preferensi_jadwal: "Menunggu jadwal kelas dibuka Admin",
+                        }));
                       }}
                       className="w-full sm:w-auto px-6 py-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
                     >
@@ -530,7 +667,7 @@ export default function DaftarPage() {
                       </div>
                       <div className="flex items-start gap-2.5 text-xs text-slate-700">
                         <BadgeCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
-                        <span>Belajar privat individual (maksimal 6 siswa per kelas)</span>
+                        <span>Belajar semi-private fokus (maksimal 2 siswa per kelas)</span>
                       </div>
                       <div className="flex items-start gap-2.5 text-xs text-slate-700">
                         <BadgeCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
@@ -551,7 +688,7 @@ export default function DaftarPage() {
                           Tim kami siap memandu Anda via WhatsApp jika ada pertanyaan.
                         </p>
                         <a
-                          href={`https://wa.me/${CONTACT_INFO.whatsapp}?text=Halo%20Admin%20AHE%20Karang%20Joang%2C%20saya%20butuh%20bantuan%20mengenai%20pendaftaran%20online.`}
+                          href={`https://wa.me/${settings.kontak_wa}?text=Halo%20Admin%20AHE%20Karang%20Joang%2C%20saya%20butuh%20bantuan%20mengenai%20pendaftaran%20online.`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800"
@@ -750,6 +887,24 @@ export default function DaftarPage() {
                                 </h3>
                               </div>
 
+                              {loggedInParentInfo ? (
+                                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                  <p className="leading-relaxed">
+                                    <strong>Mendaftarkan adik/kakak?</strong> Data wali diisi otomatis dari akun Anda (
+                                    <span className="font-mono font-semibold">{loggedInParentInfo.email}</span>). Gunakan Email &amp; Nomor WhatsApp yang sama ini agar seluruh anak otomatis tergabung dalam 1 akun Portal Orang Tua.
+                                  </p>
+                                </div>
+                              ) : (
+                                <div className="p-3.5 rounded-2xl bg-purple-50 border border-purple-200 text-xs text-purple-900 flex items-start gap-2.5">
+                                  <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                                  <p className="leading-relaxed">
+                                    <strong>Sudah punya anak terdaftar di AHE?</strong> Gunakan{" "}
+                                    <strong>Email dan Nomor WhatsApp yang sama</strong> agar data kakak &amp; adik otomatis tergabung dalam 1 akun Portal Orang Tua.
+                                  </p>
+                                </div>
+                              )}
+
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <div className="sm:col-span-2">
                                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -933,79 +1088,190 @@ export default function DaftarPage() {
                               </div>
 
                               {/* Program Levels */}
-                              <div>
-                                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                                  Level Belajar yang Diminati <span className="text-rose-500">*</span>
-                                </label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                  {[
-                                    { id: "prg-001", nama: "Pra Membaca (Level 0)", ket: "Usia 3-4 th • Pengenalan alfabet & bunyi huruf" },
-                                    { id: "prg-002", nama: "Membaca Level 1", ket: "Usia 4-5 th • Suku kata konsonan-vokal langsung" },
-                                    { id: "prg-003", nama: "Membaca Level 2", ket: "Usia 4-6 th • Kata utuh & variasi konsonan" },
-                                    { id: "prg-004", nama: "Membaca Level 3", ket: "Usia 5-6 th • Kalimat pendek & intonasi lancar" },
-                                    { id: "prg-005", nama: "Membaca Lanjutan (Level 4)", ket: "Usia 5-7 th • Cerita & pemahaman bacaan" },
-                                  ].map((p) => (
-                                    <label
-                                      key={p.id}
-                                      className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
-                                        formData.program_diminati === p.id
-                                          ? "bg-purple-50/70 border-purple-600 shadow-2xs ring-1 ring-purple-200"
-                                          : "bg-white border-slate-200 hover:border-slate-300"
-                                      }`}
-                                    >
-                                      <div className="flex items-center justify-between mb-1">
-                                        <span className="text-xs sm:text-sm font-bold text-slate-900">
-                                          {p.nama}
-                                        </span>
-                                        <input
-                                          type="radio"
-                                          name="program_diminati"
-                                          value={p.id}
-                                          checked={formData.program_diminati === p.id}
-                                          onChange={handleChange}
-                                          className="text-purple-600"
-                                        />
-                                      </div>
-                                      <span className="text-[11px] text-slate-500 leading-snug">
-                                        {p.ket}
-                                      </span>
-                                    </label>
-                                  ))}
-                                </div>
-                              </div>
+                              {(() => {
+                                const levelOptions = [
+                                  { id: "prg-001", rank: 0, nama: "Pra Membaca (Level 0)", ket: "Usia 3-4 th • Pengenalan alfabet & bunyi huruf" },
+                                  { id: "prg-002", rank: 1, nama: "Membaca Level 1", ket: "Usia 4-5 th • Suku kata konsonan-vokal langsung" },
+                                  { id: "prg-003", rank: 2, nama: "Membaca Level 2", ket: "Usia 4-6 th • Kata utuh & variasi konsonan" },
+                                  { id: "prg-004", rank: 3, nama: "Membaca Level 3", ket: "Usia 5-6 th • Kalimat pendek & intonasi lancar" },
+                                  { id: "prg-005", rank: 4, nama: "Membaca Lanjutan (Level 4)", ket: "Usia 5-7 th • Cerita & pemahaman bacaan" },
+                                ];
+                                const recId = getRecommendedProgramId(calculatedAge, formData.pengalaman);
+                                const recRank = levelOptions.find((l) => l.id === recId)?.rank ?? 0;
+                                const selectedRank = levelOptions.find((l) => l.id === formData.program_diminati)?.rank ?? 0;
+                                const isMuchHigher = selectedRank - recRank >= 2;
 
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div>
-                                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                                    Preferensi Waktu Belajar
-                                  </label>
-                                  <select
-                                    name="preferensi_jadwal"
-                                    value={formData.preferensi_jadwal}
-                                    onChange={handleChange}
-                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-purple-600 focus:ring-2 focus:ring-purple-100 focus:outline-none transition-all"
-                                  >
-                                    <option value="pagi">Pagi Hari (08:00 – 11:00 WITA)</option>
-                                    <option value="siang">Siang / Sore (13:30 – 16:30 WITA)</option>
-                                    <option value="fleksibel">Fleksibel (Sesuai kuota kelas)</option>
-                                  </select>
-                                </div>
-                                <div>
-                                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                                    Mengetahui AHE dari mana?
-                                  </label>
-                                  <select
-                                    name="sumber_info"
-                                    value={formData.sumber_info}
-                                    onChange={handleChange}
-                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-purple-600 focus:ring-2 focus:ring-purple-100 focus:outline-none transition-all"
-                                  >
-                                    <option value="Instagram">Instagram AHE Karang Joang</option>
-                                    <option value="Rekomendasi Teman / Keluarga">Rekomendasi Teman / Tetangga</option>
-                                    <option value="Spanduk / Brosur">Spanduk / Brosur Karang Joang</option>
-                                    <option value="Google">Pencarian Google</option>
-                                  </select>
-                                </div>
+                                return (
+                                  <div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                                        Level Belajar yang Diminati <span className="text-rose-500">*</span>
+                                      </label>
+                                      {calculatedAge !== null && (
+                                        <span className="text-[11px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-0.5 rounded-full">
+                                          Usia {calculatedAge} th &bull; {formData.pengalaman}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                      {levelOptions.map((p) => {
+                                        const isRec = p.id === recId;
+                                        return (
+                                          <label
+                                            key={p.id}
+                                            className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
+                                              formData.program_diminati === p.id
+                                                ? "bg-purple-50/70 border-purple-600 shadow-2xs ring-1 ring-purple-200"
+                                                : "bg-white border-slate-200 hover:border-slate-300"
+                                            }`}
+                                          >
+                                            <div className="flex items-start justify-between gap-2 mb-1">
+                                              <div>
+                                                <span className="text-xs sm:text-sm font-bold text-slate-900 block">
+                                                  {p.nama}
+                                                </span>
+                                                {isRec && (
+                                                  <span className="inline-block mt-0.5 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                                    ★ Disarankan
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <input
+                                                type="radio"
+                                                name="program_diminati"
+                                                value={p.id}
+                                                checked={formData.program_diminati === p.id}
+                                                onChange={handleChange}
+                                                className="text-purple-600 mt-1"
+                                              />
+                                            </div>
+                                            <span className="text-[11px] text-slate-500 leading-snug">
+                                              {p.ket}
+                                            </span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+
+                                    {isMuchHigher && (
+                                      <div className="mt-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
+                                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                        <span>
+                                          Pilihan level ini berada di atas rekomendasi usia/pengalaman awal ananda. Tidak masalah—Tutor AHE akan membantu menyesuaikan level final saat sesi asesmen awal / trial agar anak belajar dengan nyaman.
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
+                              {/* Pemilih Jadwal Tunggal: Langsung dari Jadwal Kelas & Guru Sesuai Level */}
+                              {(() => {
+                                const matchingSchedules = publicClasses.filter(
+                                  (k) => k.program_id === formData.program_diminati
+                                );
+                                return (
+                                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                        Jadwal Kelas &amp; Tutor (Sesuai Level)
+                                      </label>
+                                      <span className="text-[10px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-full">
+                                        Semi-Private 1:2
+                                      </span>
+                                    </div>
+
+                                    {matchingSchedules.length > 0 ? (
+                                      <div className="space-y-2">
+                                        <p className="text-[11px] text-slate-500">
+                                          Jadwal kelas bersifat tetap sesuai penugasan tutor dari Admin AHE Karang Joang. Pilih jadwal rombel yang tersedia:
+                                        </p>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                          {matchingSchedules.map((k) => {
+                                            const isSelected = formData.selected_kelas_id === k.id;
+                                            const scheduleLabel = `${k.nama} (${k.jadwal_hari.join(", ")} • ${k.jam_mulai}–${k.jam_selesai} WITA)`;
+                                            return (
+                                              <button
+                                                key={k.id}
+                                                type="button"
+                                                onClick={() =>
+                                                  setFormData((prev) => ({
+                                                    ...prev,
+                                                    selected_kelas_id: k.id,
+                                                    preferensi_jadwal: scheduleLabel,
+                                                  }))
+                                                }
+                                                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                                                  isSelected
+                                                    ? "bg-purple-50/80 border-purple-600 ring-2 ring-purple-100 shadow-2xs"
+                                                    : "bg-white border-slate-200 hover:border-purple-300"
+                                                }`}
+                                              >
+                                                <div className="flex items-start justify-between gap-2 mb-1">
+                                                  <span className="text-xs font-bold text-slate-900">
+                                                    {k.nama}
+                                                  </span>
+                                                  <span
+                                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                                      k.tersedia
+                                                        ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                                                    }`}
+                                                  >
+                                                    {k.tersedia
+                                                      ? `Tersedia ${k.sisa_kuota} Kursi`
+                                                      : "Penuh (Waiting List)"}
+                                                  </span>
+                                                </div>
+                                                <div className="text-[11px] text-slate-700 font-medium">
+                                                  {k.jadwal_hari.join(", ")} &bull;{" "}
+                                                  <strong className="font-mono text-slate-900">
+                                                    {k.jam_mulai}–{k.jam_selesai} WITA
+                                                  </strong>
+                                                </div>
+                                                <div className="text-[10.5px] text-slate-500 mt-0.5">
+                                                  Tutor: {k.guru_nama}
+                                                </div>
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                        {(() => {
+                                          const picked = matchingSchedules.find((k) => k.id === formData.selected_kelas_id);
+                                          if (picked && !picked.tersedia) {
+                                            return (
+                                              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11.5px] text-amber-900 leading-relaxed">
+                                                <strong>Info Kuota Penuh:</strong> Rombel <strong>{picked.nama}</strong> saat ini sudah mencapai batas semi-private <strong>1:2</strong>. Pendaftaran Anda tetap akan dicatat untuk antrean <strong>Waiting List</strong>, dan Admin akan menghubungi Anda via WhatsApp segera setelah kursi tersedia atau rombel baru dibuka.
+                                              </div>
+                                            );
+                                          }
+                                          return null;
+                                        })()}
+                                      </div>
+                                    ) : (
+                                      <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                                        Saat ini belum ada kelas yang dibuka oleh Admin untuk level ini. Anda tetap dapat mengirim pendaftaran—Admin AHE Karang Joang akan menghubungi Anda melalui WhatsApp apabila kelas untuk level ini dibuka.
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
+                              <div>
+                                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                                  Mengetahui AHE dari mana?
+                                </label>
+                                <select
+                                  name="sumber_info"
+                                  value={formData.sumber_info}
+                                  onChange={handleChange}
+                                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-purple-600 focus:ring-2 focus:ring-purple-100 focus:outline-none transition-all"
+                                >
+                                  <option value="Instagram">Instagram AHE Karang Joang</option>
+                                  <option value="Rekomendasi Teman / Keluarga">Rekomendasi Teman / Tetangga</option>
+                                  <option value="Spanduk / Brosur">Spanduk / Brosur Karang Joang</option>
+                                  <option value="Google">Pencarian Google</option>
+                                </select>
                               </div>
                             </motion.div>
                           )}
@@ -1145,6 +1411,8 @@ export default function DaftarPage() {
                         className={`text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider border ${
                           statusResult.status === "diterima"
                             ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : statusResult.status === "diproses"
+                            ? "bg-violet-50 text-violet-800 border-violet-200"
                             : statusResult.status === "menunggu"
                             ? "bg-amber-50 text-amber-800 border-amber-200"
                             : statusResult.status === "ditunda"
@@ -1152,7 +1420,9 @@ export default function DaftarPage() {
                             : "bg-rose-50 text-rose-800 border-rose-200"
                         }`}
                       >
-                        {statusResult.status}
+                        {statusResult.status === "diproses" && statusResult.status_trial
+                          ? `trial: ${statusResult.status_trial.replace("_", " ")}`
+                          : statusResult.status}
                       </span>
                     </div>
 
@@ -1170,15 +1440,42 @@ export default function DaftarPage() {
                         <span
                           className={`font-bold ${
                             statusResult.tipe_pendaftaran === "trial"
-                              ? "text-emerald-700"
+                              ? "text-violet-700"
                               : "text-purple-700"
                           }`}
                         >
                           {statusResult.tipe_pendaftaran === "trial"
-                            ? "Kelas Trial Gratis (1x Sesi Coba)"
+                            ? "Kelas Trial Gratis (1x Sesi Coba & Asesmen Awal)"
                             : "Pendaftaran Program Reguler"}
                         </span>
                       </div>
+
+                      {statusResult.tipe_pendaftaran === "trial" && statusResult.tanggal_trial && (
+                        <div className="col-span-2 p-3 rounded-xl bg-violet-50 border border-violet-200 space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-violet-700 block">
+                            Jadwal & Hasil Observasi Trial
+                          </span>
+                          <div className="text-slate-800 font-semibold">
+                            Tanggal: {statusResult.tanggal_trial} &bull; Pukul {statusResult.jam_trial || "-"} WITA
+                          </div>
+                          {statusResult.guru_trial_nama && (
+                            <div className="text-slate-700">Tutor Pengampu: {statusResult.guru_trial_nama}</div>
+                          )}
+                          {statusResult.rekomendasi_level && (
+                            <div className="text-teal-800 font-bold">
+                              Rekomendasi Level Awal: <span className="uppercase">{statusResult.rekomendasi_level}</span>
+                            </div>
+                          )}
+                          {statusResult.hasil_observasi_trial && (
+                            <div className="text-xs text-slate-700 bg-white/80 rounded-lg p-2 border border-violet-200 mt-1">
+                              <span className="text-[10px] font-bold uppercase text-violet-700 block mb-0.5">
+                                Catatan Observasi Tutor:
+                              </span>
+                              {statusResult.hasil_observasi_trial}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="pt-3 border-t border-slate-200">

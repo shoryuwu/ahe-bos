@@ -15,8 +15,8 @@ class Asesmen extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'tanggal_pengajuan' => 'date',
-        'tanggal_persetujuan' => 'date',
+        'tanggal_pengajuan' => 'date:Y-m-d',
+        'tanggal_persetujuan' => 'date:Y-m-d',
         'nilai_tertulis' => 'integer',
         'nilai_praktik' => 'integer',
         'checklist_indikator' => 'array',

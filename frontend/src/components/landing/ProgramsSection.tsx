@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { Clock, Users, CheckCircle, ArrowRight, Sprout, BookOpen, Type, Book, Award } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -78,8 +79,8 @@ export function ProgramsSection() {
                   </span>
                 </div>
 
-                <a
-                  href="#kontak"
+                <Link
+                  href={`/daftar?tipe=reguler&program=${program.id}`}
                   className={cn(
                     buttonVariants({ variant: "ghost", size: "sm" }),
                     `w-full group-hover:${program.bgColor} ${program.color} transition-colors gap-1`
@@ -87,7 +88,7 @@ export function ProgramsSection() {
                 >
                   Daftar Program Ini
                   <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </a>
+                </Link>
               </div>
             </div>
           ))}
@@ -109,12 +110,12 @@ export function ProgramsSection() {
             <p className="text-white/70 mb-6 max-w-lg mx-auto">
               Coba 1 sesi belajar bersama AHE tanpa biaya apapun. Lihat sendiri betapa menyenangkannya belajar membaca bersama kami.
             </p>
-            <a href={`https://wa.me/6281234567890?text=Halo%20AHE%2C%20saya%20ingin%20daftar%20kelas%20trial%20gratis!`} target="_blank" rel="noopener noreferrer">
+            <Link href="/daftar?tipe=trial">
               <Button size="lg" className="bg-[var(--ahe-orange)] hover:bg-[var(--ahe-orange)]/90 text-white shadow-xl gap-2">
                 Daftar Trial Gratis
                 <ArrowRight className="w-4 h-4" />
               </Button>
-            </a>
+            </Link>
           </div>
         </motion.div>
       </div>

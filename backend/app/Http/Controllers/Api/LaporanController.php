@@ -22,7 +22,9 @@ class LaporanController extends Controller
             'kelas.program',
             'pencapaian',
             'catatan' => fn($q) => $q->with('guru')->orderBy('tanggal', 'desc')->take(5),
-            'absensi' => fn($q) => $q->orderBy('created_at', 'desc'),
+            'absensi' => fn($q) => $q->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'))->orderBy('created_at', 'desc'),
+            'nilaiSesi' => fn($q) => $q->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'))->orderBy('created_at', 'desc'),
+            'asesmen' => fn($q) => $q->where('status', 'disetujui')->with('guru')->orderBy('tanggal_persetujuan', 'desc'),
             'progressIndikator' => fn($q) => $q->orderBy('bulan', 'desc')->take(1),
         ])->find($siswaId);
 
@@ -33,6 +35,27 @@ class LaporanController extends Controller
         $user = $request->user();
         if ($user && $user->role === 'orangtua' && (!$siswa->orangtua || $siswa->orangtua->user_id !== $user->id)) {
             return response()->json(['success' => false, 'error' => 'Anda tidak memiliki akses terhadap rapor anak ini'], 403);
+        }
+        if ($user && $user->role === 'tutor') {
+            $guruId = $user->guru?->id ?? \App\Models\Guru::where('email', $user->email)->value('id');
+            if (!$guruId || !$siswa->kelas || $siswa->kelas->guru_id !== $guruId) {
+                return response()->json(['success' => false, 'error' => 'Anda hanya dapat melihat rapor siswa di kelas Anda'], 403);
+            }
+        }
+
+        // Fallback kelas & guru terakhir untuk siswa yang sudah lulus / nonaktif (kelas_id = null)
+        $kelasRapor = $siswa->kelas;
+        $guruRapor = $siswa->kelas?->guru;
+        if (!$kelasRapor) {
+            $lastAbs = $siswa->absensi->first();
+            if ($lastAbs && $lastAbs->sesi_id) {
+                $lastSesi = \App\Models\SesiBelajar::with(['kelas.program', 'guru'])->find($lastAbs->sesi_id);
+                $kelasRapor = $lastSesi?->kelas;
+                $guruRapor = $lastSesi?->guru ?? $lastSesi?->kelas?->guru;
+            }
+        }
+        if (!$guruRapor && $siswa->asesmen->isNotEmpty()) {
+            $guruRapor = $siswa->asesmen->first()->guru;
         }
 
         // --- Kehadiran recap ---
@@ -62,19 +85,33 @@ class LaporanController extends Controller
             ->implode(' | ');
 
         if (!$catatanEvaluasi) {
-            $catatanEvaluasi = 'Siswa menunjukkan perkembangan yang baik dan konsisten dalam mengikuti pembelajaran fonik AHE.';
+            $catatanEvaluasi = $total > 0
+                ? 'Siswa mengikuti kegiatan belajar dengan baik. Belum ada catatan tambahan dari tutor.'
+                : 'Belum ada sesi belajar atau catatan evaluasi yang tercatat untuk siswa ini.';
         }
+
+        // --- Ringkasan Nilai Sesi ---
+        $nilaiAll = $siswa->nilaiSesi;
+        $totalDinilai = $nilaiAll->count();
+        $rataRataNilai = $totalDinilai > 0 ? round($nilaiAll->avg('nilai'), 1) : 0;
+        $rataRataMood = $totalDinilai > 0 ? round($nilaiAll->avg('mood'), 1) : 0;
 
         return response()->json([
             'success' => true,
             'data' => [
-                'siswa'           => array_merge($siswa->toArray(), ['level' => $siswa->level_saat_ini]),
-                'orangtua'        => $siswa->orangtua,
-                'kelas'           => $siswa->kelas,
-                'guru'            => $siswa->kelas?->guru,
-                'kehadiran'       => compact('hadir', 'izin', 'sakit', 'alpha', 'total', 'persen'),
-                'indikator'       => $indikator,
-                'catatan_evaluasi'=> $catatanEvaluasi,
+                'siswa'            => array_merge($siswa->toArray(), ['level' => $siswa->level_saat_ini]),
+                'orangtua'         => $siswa->orangtua,
+                'kelas'            => $kelasRapor,
+                'guru'             => $guruRapor,
+                'kehadiran'        => compact('hadir', 'izin', 'sakit', 'alpha', 'total', 'persen'),
+                'nilai_ringkasan'  => [
+                    'total_sesi_dinilai' => $totalDinilai,
+                    'rata_rata_nilai' => $rataRataNilai,
+                    'rata_rata_mood' => $rataRataMood,
+                ],
+                'asesmen_lulus'    => $siswa->asesmen,
+                'indikator'        => $indikator,
+                'catatan_evaluasi' => $catatanEvaluasi,
             ],
         ]);
     }

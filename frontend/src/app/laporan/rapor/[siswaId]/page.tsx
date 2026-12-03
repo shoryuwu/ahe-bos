@@ -3,11 +3,12 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { Printer, ArrowLeft, BookOpen, Loader2 } from "lucide-react";
-import Link from "next/link";
+import { usePublicSettings, formatIndonesianDate } from "@/hooks/usePublicSettings";
 
 export default function RaporPrintPage() {
   const params = useParams();
   const siswaId = params.siswaId as string;
+  const settings = usePublicSettings();
 
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,7 +49,10 @@ export default function RaporPrintPage() {
     );
   }
 
-  const { siswa, orangtua, kelas, guru, kehadiran, indikator, catatan_evaluasi } = data;
+  const { siswa, kelas, guru, kehadiran, nilai_ringkasan, indikator, catatan_evaluasi } = data;
+  const ttlFormatted = [siswa.tempat_lahir, formatIndonesianDate(siswa.tanggal_lahir)]
+    .filter((v) => v && v !== "-")
+    .join(", ");
 
   function getPredicate(val: number) {
     if (val >= 85) return { grade: "A", label: "Sangat Baik" };
@@ -57,12 +61,28 @@ export default function RaporPrintPage() {
     return { grade: "D", label: "Perlu Bimbingan" };
   }
 
+  const handleBack = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      window.history.back();
+    } else if (typeof window !== "undefined") {
+      window.close();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 py-6 px-4 print:bg-white print:p-0">
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 12mm;
+          }
+        }
+      `}</style>
       {/* Top action bar (hidden during print) */}
       <div className="max-w-3xl mx-auto mb-4 flex items-center justify-between print:hidden">
         <button
-          onClick={() => window.history.back()}
+          onClick={handleBack}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -79,7 +99,7 @@ export default function RaporPrintPage() {
       </div>
 
       {/* Rapor Sheet (A4 format) */}
-      <div className="max-w-3xl mx-auto bg-white p-8 sm:p-12 rounded-3xl shadow-sm border border-slate-200 print:border-none print:shadow-none print:p-6 print:rounded-none">
+      <div className="max-w-3xl mx-auto bg-white p-8 sm:p-12 rounded-3xl shadow-sm border border-slate-200 print:border-none print:shadow-none print:p-4 print:rounded-none">
         {/* Kop Surat Resmi */}
         <div className="border-b-2 border-slate-900 pb-4 mb-6 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -88,13 +108,13 @@ export default function RaporPrintPage() {
             </div>
             <div>
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900 uppercase">
-                BIMBINGAN BELAJAR ANAK HEBAT (AHE)
+                {settings.nama_bimbel}
               </h1>
               <p className="text-xs font-bold text-purple-700 uppercase">
                 Unit Karang Joang — Balikpapan Utara
               </p>
               <p className="text-[11px] text-slate-500">
-                Jl. Soekarno Hatta Km. 11, Karang Joang, Balikpapan • WA: 0812-3456-7890
+                {settings.alamat} &bull; WA: {settings.phone_display}
               </p>
             </div>
           </div>
@@ -123,9 +143,7 @@ export default function RaporPrintPage() {
                 </tr>
                 <tr>
                   <td className="py-1 text-slate-500">Tempat, Tgl Lahir</td>
-                  <td className="py-1 text-slate-800">
-                    : {siswa.tempat_lahir}, {siswa.tanggal_lahir}
-                  </td>
+                  <td className="py-1 text-slate-800">: {ttlFormatted || "-"}</td>
                 </tr>
               </tbody>
             </table>
@@ -152,10 +170,10 @@ export default function RaporPrintPage() {
           </div>
         </div>
 
-        {/* 1. Rekapitulasi Kehadiran */}
+        {/* 1. Rekapitulasi Kehadiran & Nilai Sesi */}
         <div className="mb-6 space-y-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-            A. Rekapitulasi Presensi Belajar
+            A. Rekapitulasi Presensi &amp; Nilai Harian Sesi
           </h3>
           <table className="w-full text-xs border border-slate-200 text-center">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
@@ -181,6 +199,23 @@ export default function RaporPrintPage() {
               </tr>
             </tbody>
           </table>
+
+          {nilai_ringkasan && nilai_ringkasan.total_sesi_dinilai > 0 && (
+            <div className="grid grid-cols-3 gap-3 pt-2 text-xs">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center print:bg-white">
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">Sesi Dinilai</span>
+                <span className="text-sm font-extrabold text-slate-900">{nilai_ringkasan.total_sesi_dinilai} Sesi</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-purple-50/60 border border-purple-200 text-center print:bg-white">
+                <span className="text-[10px] uppercase font-bold text-purple-700 block">Rata-Rata Nilai Sesi</span>
+                <span className="text-sm font-extrabold text-purple-900">{nilai_ringkasan.rata_rata_nilai} / 100</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 text-center print:bg-white">
+                <span className="text-[10px] uppercase font-bold text-amber-700 block">Rata-Rata Mood Belajar</span>
+                <span className="text-sm font-extrabold text-amber-900">{nilai_ringkasan.rata_rata_mood} / 5</span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 2. Capaian Kompetensi Membaca (5 Indikator AHE) */}
@@ -273,9 +308,9 @@ export default function RaporPrintPage() {
             <p className="text-slate-500 mb-16">
               Mengetahui,
               <br />
-              <strong>Kepala Unit AHE Karang Joang,</strong>
+              <strong>Kepala Unit {settings.nama_bimbel},</strong>
             </p>
-            <p className="font-bold text-slate-900 underline">Nur Hikmah, S.Pd.</p>
+            <p className="font-bold text-slate-900 underline">{settings.kepala_unit}</p>
           </div>
         </div>
       </div>

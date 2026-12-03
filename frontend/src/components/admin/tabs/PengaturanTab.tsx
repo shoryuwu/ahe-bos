@@ -56,11 +56,13 @@ interface PengaturanTabProps {
   newFaqForm: { pertanyaan: string; jawaban: string };
   setNewFaqForm: React.Dispatch<React.SetStateAction<{ pertanyaan: string; jawaban: string }>>;
   handleCreateFaq: (e: React.FormEvent) => void;
+  handleToggleFaq?: (id: string, currentAktif: boolean) => void;
+  handleUpdateFaq?: (id: string, pertanyaan: string, jawaban: string) => Promise<void> | void;
   handleDeleteFaq: (id: string) => void;
   // Testimoni
   testimoniList: TestimoniAdminItem[];
-  newTestiForm: { nama_ortu: string; nama_anak: string; usia_anak: string; ulasan: string; rating: number };
-  setNewTestiForm: React.Dispatch<React.SetStateAction<{ nama_ortu: string; nama_anak: string; usia_anak: string; ulasan: string; rating: number }>>;
+  newTestiForm: { nama_ortu: string; nama_anak: string; usia_anak: string; ulasan: string; rating: number; program: string };
+  setNewTestiForm: React.Dispatch<React.SetStateAction<{ nama_ortu: string; nama_anak: string; usia_anak: string; ulasan: string; rating: number; program: string }>>;
   handleCreateTestimoni: (e: React.FormEvent) => void;
   handleToggleTestimoni: (id: string, currentStatus: boolean) => void;
   handleDeleteTestimoni: (id: string) => void;
@@ -97,6 +99,8 @@ export function PengaturanTab({
   newFaqForm,
   setNewFaqForm,
   handleCreateFaq,
+  handleToggleFaq,
+  handleUpdateFaq,
   handleDeleteFaq,
   testimoniList,
   newTestiForm,
@@ -106,6 +110,8 @@ export function PengaturanTab({
   handleDeleteTestimoni,
   logList,
 }: PengaturanTabProps) {
+  const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
+  const [editFaqDraft, setEditFaqDraft] = useState({ pertanyaan: "", jawaban: "" });
   const [uploadMode, setUploadMode] = useState<"device" | "url">("device");
   const [filePreview, setFilePreview] = useState<string | null>(null);
 
@@ -213,7 +219,7 @@ export function PengaturanTab({
               </label>
               <input
                 type="text"
-                value={settingsMap.nama_bimbel || "Bimbel AHE Karang Joang"}
+                value={settingsMap.nama_bimbel ?? "Bimbel AHE Karang Joang"}
                 onChange={(e) =>
                   setSettingsMap({ ...settingsMap, nama_bimbel: e.target.value })
                 }
@@ -228,7 +234,7 @@ export function PengaturanTab({
               <textarea
                 rows={2}
                 value={
-                  settingsMap.alamat ||
+                  settingsMap.alamat ??
                   "Jl. Soekarno Hatta Km. 11, Karang Joang, Balikpapan Utara"
                 }
                 onChange={(e) =>
@@ -245,7 +251,7 @@ export function PengaturanTab({
                 </label>
                 <input
                   type="text"
-                  value={settingsMap.kontak_wa || "6281234567890"}
+                  value={settingsMap.kontak_wa ?? "6281234567890"}
                   onChange={(e) =>
                     setSettingsMap({ ...settingsMap, kontak_wa: e.target.value })
                   }
@@ -258,7 +264,7 @@ export function PengaturanTab({
                 </label>
                 <input
                   type="email"
-                  value={settingsMap.email || "ahe.karangjoang@gmail.com"}
+                  value={settingsMap.email ?? "ahe.karangjoang@gmail.com"}
                   onChange={(e) =>
                     setSettingsMap({ ...settingsMap, email: e.target.value })
                   }
@@ -274,11 +280,25 @@ export function PengaturanTab({
               <input
                 type="text"
                 value={
-                  settingsMap.jam_operasional ||
+                  settingsMap.jam_operasional ??
                   "Senin - Sabtu: 08.00 - 17.30 WITA"
                 }
                 onChange={(e) =>
                   setSettingsMap({ ...settingsMap, jam_operasional: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-foreground mb-1.5">
+                Nama Kepala Unit (Tanda Tangan Rapor &amp; Sertifikat)
+              </label>
+              <input
+                type="text"
+                value={settingsMap.kepala_unit ?? "Nur Hikmah, S.Pd."}
+                onChange={(e) =>
+                  setSettingsMap({ ...settingsMap, kepala_unit: e.target.value })
                 }
                 className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
@@ -507,7 +527,10 @@ export function PengaturanTab({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setUploadMode("url")}
+                  onClick={() => {
+                    setUploadMode("url");
+                    setSelectedGaleriFile(null);
+                  }}
                   className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                     uploadMode === "url"
                       ? "bg-card text-foreground font-bold shadow-xs"
@@ -761,25 +784,109 @@ export function PengaturanTab({
           </div>
 
           <div className="space-y-3">
-            {faqList.map((f) => (
-              <div
-                key={f.id}
-                className="bg-card p-4 rounded-2xl border border-border flex items-start justify-between gap-4 shadow-xs"
-              >
-                <div>
-                  <h5 className="font-bold text-xs text-foreground">{f.pertanyaan}</h5>
-                  <p className="text-xs text-muted-foreground mt-1">{f.jawaban}</p>
-                </div>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => handleDeleteFaq(f.id)}
-                  className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+            {faqList.map((f) => {
+              const isAktif = (f as any).is_aktif !== false;
+              const isEditing = editingFaqId === f.id;
+              return (
+                <div
+                  key={f.id}
+                  className="bg-card p-4 rounded-2xl border border-border shadow-xs space-y-2.5"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            ))}
+                  {isEditing ? (
+                    <div className="space-y-2 text-xs">
+                      <input
+                        type="text"
+                        value={editFaqDraft.pertanyaan}
+                        onChange={(e) => setEditFaqDraft({ ...editFaqDraft, pertanyaan: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground font-semibold"
+                      />
+                      <textarea
+                        rows={3}
+                        value={editFaqDraft.jawaban}
+                        onChange={(e) => setEditFaqDraft({ ...editFaqDraft, jawaban: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => setEditingFaqId(null)}
+                        >
+                          Batal
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={isProcessing}
+                          onClick={async () => {
+                            if (handleUpdateFaq) {
+                              await handleUpdateFaq(f.id, editFaqDraft.pertanyaan, editFaqDraft.jawaban);
+                            }
+                            setEditingFaqId(null);
+                          }}
+                          className="font-bold"
+                        >
+                          Simpan Perubahan
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h5 className="font-bold text-xs text-foreground">{f.pertanyaan}</h5>
+                          <Badge
+                            variant="outline"
+                            className={`text-[9.5px] font-bold uppercase ${
+                              isAktif
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                : "bg-muted text-muted-foreground border-border"
+                            }`}
+                          >
+                            {isAktif ? "Tampil di Web" : "Disembunyikan"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{f.jawaban}</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {handleUpdateFaq && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingFaqId(f.id);
+                              setEditFaqDraft({ pertanyaan: f.pertanyaan, jawaban: f.jawaban });
+                            }}
+                            className="font-semibold"
+                          >
+                            Edit
+                          </Button>
+                        )}
+                        {handleToggleFaq && (
+                          <Button
+                            size="xs"
+                            variant="link"
+                            onClick={() => handleToggleFaq(f.id, isAktif)}
+                            className="font-bold cursor-pointer"
+                          >
+                            {isAktif ? "Sembunyikan" : "Tampilkan"}
+                          </Button>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => handleDeleteFaq(f.id)}
+                          className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -795,6 +902,7 @@ export function PengaturanTab({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="text"
+                  required
                   placeholder="Nama Orang Tua..."
                   value={newTestiForm.nama_ortu}
                   onChange={(e) =>
@@ -804,6 +912,7 @@ export function PengaturanTab({
                 />
                 <input
                   type="text"
+                  required
                   placeholder="Nama Anak..."
                   value={newTestiForm.nama_anak}
                   onChange={(e) =>
@@ -812,8 +921,58 @@ export function PengaturanTab({
                   className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
                 />
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                    Usia Anak
+                  </label>
+                  <select
+                    value={newTestiForm.usia_anak}
+                    onChange={(e) => setNewTestiForm({ ...newTestiForm, usia_anak: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground"
+                  >
+                    {["3 tahun", "4 tahun", "5 tahun", "6 tahun", "7 tahun", "8 tahun"].map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                    Program Belajar
+                  </label>
+                  <select
+                    value={newTestiForm.program || "Membaca AHE"}
+                    onChange={(e) => setNewTestiForm({ ...newTestiForm, program: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground"
+                  >
+                    <option value="Pra Membaca">Pra Membaca</option>
+                    <option value="Membaca Level 1">Membaca Level 1</option>
+                    <option value="Membaca Level 2">Membaca Level 2</option>
+                    <option value="Membaca Level 3">Membaca Level 3</option>
+                    <option value="Membaca Lanjutan">Membaca Lanjutan</option>
+                    <option value="Membaca AHE">Membaca AHE (Umum)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                    Rating Bintang
+                  </label>
+                  <select
+                    value={newTestiForm.rating}
+                    onChange={(e) => setNewTestiForm({ ...newTestiForm, rating: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-xl border border-input bg-background text-foreground"
+                  >
+                    <option value={5}>★★★★★ (5 Bintang)</option>
+                    <option value={4}>★★★★☆ (4 Bintang)</option>
+                    <option value={3}>★★★☆☆ (3 Bintang)</option>
+                    <option value={2}>★★☆☆☆ (2 Bintang)</option>
+                    <option value={1}>★☆☆☆☆ (1 Bintang)</option>
+                  </select>
+                </div>
+              </div>
               <textarea
                 rows={3}
+                required
                 placeholder="Ulasan pengalaman belajar ananda..."
                 value={newTestiForm.ulasan}
                 onChange={(e) =>
@@ -895,7 +1054,8 @@ export function PengaturanTab({
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/50 border-b border-border text-muted-foreground uppercase text-[10.5px] font-semibold tracking-wider">
                 <tr>
-                  <th className="px-5 py-3">Waktu Kejadian</th>
+                  <th className="px-5 py-3">Waktu Kejadian (WITA)</th>
+                  <th className="px-5 py-3">Pelaku</th>
                   <th className="px-5 py-3">Aksi / Aktivitas</th>
                   <th className="px-5 py-3">Rincian Perubahan</th>
                 </tr>
@@ -903,28 +1063,43 @@ export function PengaturanTab({
               <tbody className="divide-y divide-border/60">
                 {logList.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="px-5 py-12 text-center text-muted-foreground">
+                    <td colSpan={4} className="px-5 py-12 text-center text-muted-foreground">
                       <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
                       <p className="font-semibold text-xs text-foreground">Belum ada riwayat aktivitas</p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">Semua aksi administratif akan tercatat otomatis di sini.</p>
                     </td>
                   </tr>
                 ) : (
-                  logList.map((l) => (
-                    <tr key={l.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="px-5 py-3.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                        {l.created_at}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Badge variant="outline" className="text-[10px] font-bold uppercase bg-primary/10 text-primary border-primary/20">
-                          {l.aksi}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-3.5 text-foreground">
-                        {l.detail}
-                      </td>
-                    </tr>
-                  ))
+                  logList.map((l) => {
+                    const formattedTime = l.created_at
+                      ? new Date(l.created_at).toLocaleString("id-ID", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : "-";
+                    const actorName = (l as any).user?.nama || (l as any).user?.name || "Sistem";
+                    return (
+                      <tr key={l.id} className="hover:bg-muted/30 transition-colors">
+                        <td className="px-5 py-3.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                          {formattedTime}
+                        </td>
+                        <td className="px-5 py-3.5 font-semibold text-foreground whitespace-nowrap">
+                          {actorName}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <Badge variant="outline" className="text-[10px] font-bold uppercase bg-primary/10 text-primary border-primary/20">
+                            {l.aksi}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-3.5 text-foreground">
+                          {l.detail}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

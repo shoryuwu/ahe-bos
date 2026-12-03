@@ -15,7 +15,7 @@ class Pencapaian extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'tanggal_raih' => 'date',
+        'tanggal_raih' => 'date:Y-m-d',
     ];
 
     public function siswa()

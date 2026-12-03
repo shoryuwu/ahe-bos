@@ -24,12 +24,17 @@ class NotifikasiController extends Controller
         ]);
     }
 
-    public function markAsRead($id)
+    public function markAsRead(Request $request, $id)
     {
-        $notif = Notifikasi::find($id);
-        if ($notif) {
-            $notif->update(['is_read' => true]);
+        $notif = Notifikasi::where('id', $id)
+            ->where('user_id', $request->user()?->id)
+            ->first();
+
+        if (!$notif) {
+            return response()->json(['error' => 'Notifikasi tidak ditemukan'], 404);
         }
+
+        $notif->update(['is_read' => true]);
         return response()->json(['message' => 'Notifikasi ditandai sudah dibaca']);
     }
 

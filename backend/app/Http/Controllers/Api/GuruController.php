@@ -15,7 +15,11 @@ class GuruController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Guru::with(['user', 'kelas']);
+        $query = Guru::with([
+            'user',
+            'kelas' => fn($q) => $q->where('status', '!=', 'nonaktif')
+                ->withCount(['siswa' => fn($sq) => $sq->where('status', 'aktif')]),
+        ]);
 
         if ($request->has('is_active')) {
             $query->where('is_active', filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN));
@@ -30,7 +34,12 @@ class GuruController extends Controller
             });
         }
 
-        $guru = $query->orderBy('nama')->get();
+        $guru = $query->orderBy('nama')->get()->map(function ($g) {
+            $g->setAttribute('total_kelas', $g->kelas->count());
+            $g->setAttribute('total_siswa', (int) $g->kelas->sum('siswa_count'));
+            return $g;
+        });
+
         return response()->json(['data' => $guru]);
     }
 
@@ -49,11 +58,21 @@ class GuruController extends Controller
 
     public function store(Request $request)
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->email)),
+        ]);
+
+        if ($request->has('spesialisasi') && is_string($request->spesialisasi)) {
+            $parsed = array_values(array_filter(array_map('trim', explode(',', $request->spesialisasi))));
+            $request->merge(['spesialisasi' => $parsed]);
+        }
+
         $request->validate([
             'nama' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'no_wa' => 'required|string',
             'spesialisasi' => 'nullable|array',
+            'spesialisasi.*' => 'string',
         ]);
 
         DB::beginTransaction();
@@ -61,6 +80,7 @@ class GuruController extends Controller
             $userId = 'usr-tutor-' . Str::random(6);
             $guruId = 'gru-' . Str::random(8);
             $defaultPassword = $request->password ?? 'tutor123';
+            $spesialisasi = $this->normalizeSpesialisasi($request->spesialisasi);
 
             $user = User::create([
                 'id' => $userId,
@@ -80,7 +100,7 @@ class GuruController extends Controller
                 'nama' => $request->nama,
                 'no_wa' => $request->no_wa,
                 'email' => $request->email,
-                'spesialisasi' => $request->spesialisasi ?? ['Membaca Fonik'],
+                'spesialisasi' => $spesialisasi,
                 'tanggal_gabung' => $request->tanggal_gabung ?? now()->toDateString(),
                 'is_active' => true,
             ]);
@@ -100,15 +120,46 @@ class GuruController extends Controller
 
     public function update(Request $request, $id)
     {
-        $guru = Guru::find($id);
+        $guru = Guru::with('user')->find($id);
         if (!$guru) {
             return response()->json(['error' => 'Guru tidak ditemukan'], 404);
         }
 
-        $guru->update($request->only(['nama', 'no_wa', 'spesialisasi', 'is_active']));
+        if ($request->has('spesialisasi') && is_string($request->spesialisasi)) {
+            $parsed = array_values(array_filter(array_map('trim', explode(',', $request->spesialisasi))));
+            $request->merge(['spesialisasi' => $parsed]);
+        }
 
-        if ($request->filled('nama') && $guru->user) {
-            $guru->user->update(['nama' => $request->nama, 'name' => $request->nama]);
+        $request->validate([
+            'nama' => 'sometimes|required|string|max:255',
+            'no_wa' => 'sometimes|required|string|max:30',
+            'spesialisasi' => 'nullable|array',
+            'spesialisasi.*' => 'string',
+            'is_active' => 'sometimes|boolean',
+        ]);
+
+        $payload = $request->only(['nama', 'no_wa', 'is_active']);
+        if ($request->has('spesialisasi')) {
+            $payload['spesialisasi'] = $this->normalizeSpesialisasi($request->spesialisasi);
+        }
+
+        $guru->update($payload);
+
+        if ($guru->user) {
+            $userUpdates = [];
+            if ($request->filled('nama')) {
+                $userUpdates['nama'] = $request->nama;
+                $userUpdates['name'] = $request->nama;
+            }
+            if ($request->has('is_active')) {
+                $userUpdates['is_active'] = (bool) $request->is_active;
+            }
+            if (!empty($userUpdates)) {
+                $guru->user->update($userUpdates);
+                if (isset($userUpdates['is_active']) && !$userUpdates['is_active']) {
+                    $guru->user->tokens()->delete();
+                }
+            }
         }
 
         LogAktivitas::catat($request->user()?->id, 'update_guru', "Mengubah data guru {$guru->nama}", $request->ip());
@@ -121,20 +172,59 @@ class GuruController extends Controller
 
     public function destroy(Request $request, $id)
     {
-        $guru = Guru::find($id);
+        $guru = Guru::with('user')->find($id);
         if (!$guru) {
             return response()->json(['error' => 'Guru tidak ditemukan'], 404);
         }
 
-        // Soft delete / set active false
+        $activeClasses = \App\Models\Kelas::where('guru_id', $guru->id)
+            ->where('status', '!=', 'nonaktif')
+            ->count();
+        if ($activeClasses > 0) {
+            return response()->json([
+                'error' => "Tutor {$guru->nama} masih mengampu {$activeClasses} kelas aktif. Alihkan kelas ke tutor lain terlebih dahulu sebelum menonaktifkan."
+            ], 422);
+        }
+
+        // Soft delete / set active false + cabut token sesi aktif
         $guru->update(['is_active' => false]);
         if ($guru->user) {
             $guru->user->update(['is_active' => false]);
+            $guru->user->tokens()->delete();
         }
 
         LogAktivitas::catat($request->user()?->id, 'nonaktifkan_guru', "Menonaktifkan guru {$guru->nama}", $request->ip());
 
         return response()->json(['message' => 'Guru berhasil dinonaktifkan']);
+    }
+
+    private function normalizeSpesialisasi(?array $input): array
+    {
+        $slugMap = [
+            'pra membaca' => 'pra-membaca',
+            'pra-membaca' => 'pra-membaca',
+            'level 0' => 'pra-membaca',
+            'level 1' => 'level-1',
+            'level-1' => 'level-1',
+            'membaca level 1' => 'level-1',
+            'level 2' => 'level-2',
+            'level-2' => 'level-2',
+            'membaca level 2' => 'level-2',
+            'level 3' => 'level-3',
+            'level-3' => 'level-3',
+            'membaca level 3' => 'level-3',
+            'lanjutan' => 'lanjutan',
+            'level 4' => 'lanjutan',
+            'membaca lanjutan' => 'lanjutan',
+        ];
+        $cleaned = [];
+        foreach ((array) $input as $item) {
+            $key = strtolower(trim((string) $item));
+            if ($key === '') continue;
+            $cleaned[] = $slugMap[$key] ?? $key;
+        }
+        $cleaned = array_values(array_unique($cleaned));
+        return !empty($cleaned) ? $cleaned : ['pra-membaca', 'level-1'];
     }
 
     public function getTersedia()

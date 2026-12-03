@@ -4,6 +4,7 @@ import React from "react";
 import {
   Award,
   CheckCircle2,
+  XCircle,
   ArrowRight,
   Sparkles,
 } from "lucide-react";
@@ -14,11 +15,13 @@ import type { AsesmenAdminItem } from "@/types/admin";
 interface KenaikanLevelTabProps {
   asesmenList: AsesmenAdminItem[];
   onApproveAssessment: (id: string) => void;
+  onRejectAssessment: (id: string) => void;
 }
 
 export function KenaikanLevelTab({
   asesmenList,
   onApproveAssessment,
+  onRejectAssessment,
 }: KenaikanLevelTabProps) {
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -121,26 +124,63 @@ export function KenaikanLevelTab({
                         <span className="text-muted-foreground/50">•</span>
                         <span className="text-muted-foreground">Praktik: <strong className="text-primary">{asm.nilai_praktik}</strong></span>
                       </div>
+                      {(asm as any).rekomendasi && (
+                        <div className="mt-1">
+                          <Badge
+                            variant="outline"
+                            className={
+                              (asm as any).rekomendasi === "lulus"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200 text-[9.5px] uppercase font-bold"
+                                : "bg-orange-50 text-orange-700 border-orange-200 text-[9.5px] uppercase font-bold"
+                            }
+                          >
+                            Rekomendasi: {(asm as any).rekomendasi === "lulus" ? "Lulus" : "Belum Siap"}
+                          </Badge>
+                        </div>
+                      )}
                     </td>
                     <td className="px-5 py-3.5 text-foreground font-medium">
                       {asm.guru?.nama || asm.guru_nama || "-"}
                     </td>
-                    <td className="px-5 py-3.5 text-muted-foreground max-w-xs truncate text-xs">
-                      {asm.catatan}
+                    <td className="px-5 py-3.5 text-muted-foreground max-w-xs text-xs">
+                      <p className="line-clamp-2 whitespace-pre-line">
+                        {(asm as any).catatan_evaluasi || asm.catatan || "-"}
+                      </p>
                     </td>
                     <td className="px-5 py-3.5">
                       {getStatusBadge(asm.status)}
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       {asm.status === "menunggu" ? (
-                        <Button
-                          size="xs"
-                          onClick={() => onApproveAssessment(asm.id)}
-                          className="gap-1 font-bold"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Setujui</span>
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="xs"
+                            disabled={(asm as any).rekomendasi === "belum-siap"}
+                            title={
+                              (asm as any).rekomendasi === "belum-siap"
+                                ? "Tutor merekomendasikan belum siap naik level"
+                                : "Setujui kenaikan level"
+                            }
+                            onClick={() => onApproveAssessment(asm.id)}
+                            className="gap-1 font-bold"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Setujui</span>
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            onClick={() => onRejectAssessment(asm.id)}
+                            className="gap-1 font-bold"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Tolak</span>
+                          </Button>
+                        </div>
+                      ) : asm.status === "ditolak" ? (
+                        <span className="text-xs text-rose-700 dark:text-rose-400 font-semibold">
+                          Ditolak
+                        </span>
                       ) : (
                         <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
                           Telah Disetujui

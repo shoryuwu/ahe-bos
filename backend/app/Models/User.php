@@ -56,6 +56,15 @@ class User extends Authenticatable
         'remember_token',
     ];
 
+    protected $appends = [
+        'is_locked',
+    ];
+
+    public function getIsLockedAttribute(): bool
+    {
+        return $this->locked_until !== null && $this->locked_until->isFuture();
+    }
+
     /**
      * Get the attributes that should be cast.
      *
