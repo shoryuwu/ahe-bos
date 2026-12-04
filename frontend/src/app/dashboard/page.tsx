@@ -137,6 +137,14 @@ export default function ParentDashboard() {
     setSelectedTrialId(null);
     setSelectedChildId(id);
     setShowAllVocab(false);
+    // Data lengkap semua anak sudah dimuat di dashboardData.children — pindah instan 0ms tanpa reload jaringan!
+    if (dashboardData?.children && Array.isArray(dashboardData.children)) {
+      const matched = dashboardData.children.find((c: any) => c.id === id);
+      if (matched) {
+        setDashboardData((prev: any) => (prev ? { ...prev, childDetail: matched } : prev));
+        return;
+      }
+    }
     setLoading(true);
     loadData(id);
   }

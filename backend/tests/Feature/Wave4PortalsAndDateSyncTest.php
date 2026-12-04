@@ -451,4 +451,25 @@ class Wave4PortalsAndDateSyncTest extends TestCase
         $this->assertFalse((bool) $user->password_reset_required);
         $this->assertTrue(Hash::check('baru12345', $user->password));
     }
+
+    public function test_admin_bootstrap_returns_all_datasets_in_single_request_and_blocks_non_admin(): void
+    {
+        $admin = $this->makeUser('admin', 'admin.boot');
+        $ortu = $this->makeUser('orangtua', 'ortu.boot');
+
+        Sanctum::actingAs($ortu);
+        $this->getJson('/api/dashboard/admin/bootstrap')->assertStatus(403);
+
+        Sanctum::actingAs($admin);
+        $res = $this->getJson('/api/dashboard/admin/bootstrap')->assertStatus(200);
+        $res->assertJsonPath('success', true);
+        $data = $res->json('data');
+        foreach ([
+            'stats', 'pendaftaran', 'siswa', 'orangtua', 'guru', 'kelas',
+            'sesi', 'asesmen', 'waiting_list', 'pengaturan', 'faq',
+            'testimoni', 'galeri', 'log_aktivitas', 'program', 'akun',
+        ] as $key) {
+            $this->assertArrayHasKey($key, $data, "Missing key {$key} in admin bootstrap");
+        }
+    }
 }

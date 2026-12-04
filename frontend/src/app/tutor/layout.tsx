@@ -13,13 +13,27 @@ export default function TutorLayout({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Hydrate cepat dari localStorage agar halaman anak langsung memuat paralel (menghilangkan waterfall!)
+    const token = localStorage.getItem("ahe_token");
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+    try {
+      const cachedRaw = localStorage.getItem("ahe_user");
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && (cached.role === "tutor" || cached.role === "admin")) {
+          setUser({ nama: cached.nama || cached.name || "Tutor AHE", role: cached.role });
+          setLoading(false);
+        }
+      }
+    } catch {
+      // ignore invalid cache
+    }
+
     async function loadUser() {
       try {
-        const token = localStorage.getItem("ahe_token");
-        if (!token) {
-          router.replace("/login");
-          return;
-        }
         const res = await fetch("/api/auth/me", {
           headers: {
             Authorization: `Bearer ${token}`,

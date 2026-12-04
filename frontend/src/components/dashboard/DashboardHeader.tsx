@@ -100,9 +100,17 @@ export function DashboardHeader({
   }, [router]);
 
   useEffect(() => {
-    fetchNotifikasi();
-    const interval = setInterval(fetchNotifikasi, 15000);
-    return () => clearInterval(interval);
+    // Tunda 400ms pada load awal agar request data utama dashboard diprioritaskan lebih dulu
+    const initialTimer = setTimeout(() => {
+      if (!document.hidden) fetchNotifikasi();
+    }, 400);
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchNotifikasi();
+    }, 45000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, [fetchNotifikasi]);
 
   // Tutup dropdown notifikasi otomatis saat klik di luar area

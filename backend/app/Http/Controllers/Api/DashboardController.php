@@ -11,12 +11,147 @@ use App\Models\Asesmen;
 use App\Models\Absensi;
 use App\Models\SesiBelajar;
 use App\Models\Orangtua;
+use App\Models\WaitingList;
+use App\Models\Pengaturan;
+use App\Models\Faq;
+use App\Models\Testimoni;
+use App\Models\Galeri;
+use App\Models\LogAktivitas;
+use App\Models\Program;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
+    /**
+     * GET /api/dashboard/admin/bootstrap
+     * Mengembalikan seluruh data panel Admin dalam 1 permintaan HTTP tunggal
+     * (menggantikan 16 permintaan terpisah yang sebelumnya antre serial di PHP dev server).
+     */
+    public function adminBootstrap()
+    {
+        $now = Carbon::now();
+
+        $siswa = Siswa::with(['orangtua', 'kelas.program', 'kelas.guru'])
+            ->orderBy('nama')
+            ->get();
+
+        $guru = Guru::with([
+            'user',
+            'kelas' => fn($q) => $q->where('status', '!=', 'nonaktif')
+                ->withCount(['siswa' => fn($sq) => $sq->where('status', 'aktif')]),
+        ])->orderBy('nama')->get()->map(function ($g) {
+            $g->setAttribute('total_kelas', $g->kelas->count());
+            $g->setAttribute('total_siswa', (int) $g->kelas->sum('siswa_count'));
+            return $g;
+        });
+
+        $kelas = Kelas::with([
+            'program',
+            'guru',
+            'siswa' => fn($q) => $q->where('status', 'aktif'),
+        ])->withCount(['siswa' => fn($q) => $q->where('status', 'aktif')])
+            ->orderBy('nama')
+            ->get();
+
+        $pendaftaran = Pendaftaran::with(['program', 'guruTrial', 'kelasPilihan'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $asesmen = Asesmen::with(['siswa.orangtua', 'guru'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        $orangtua = Orangtua::with(['user', 'siswa.kelas.program'])
+            ->orderBy('nama')
+            ->get();
+
+        $sesi = SesiBelajar::with(['kelas.program', 'guru', 'guruPengganti', 'modul', 'absensi', 'nilai'])
+            ->orderBy('tanggal', 'desc')
+            ->take(100)
+            ->get()
+            ->map(function ($s) {
+                $abs = $s->absensi ?? collect();
+                $nil = $s->nilai ?? collect();
+                $arr = $s->toArray();
+                $arr['jam_mulai'] = $s->kelas?->jam_mulai ?? '-';
+                $arr['jam_selesai'] = $s->kelas?->jam_selesai ?? '-';
+                $arr['hadir_count'] = $abs->where('status', 'hadir')->count();
+                $arr['total_siswa'] = $abs->count();
+                $arr['rata_rata_nilai'] = $nil->count() > 0 ? round((float) $nil->avg('nilai'), 1) : null;
+                return $arr;
+            });
+
+        $waitingList = WaitingList::with(['pendaftaran', 'program'])
+            ->where('status', '!=', 'dibatalkan')
+            ->orderBy('urutan_antrian')
+            ->get();
+
+        $pengaturan = Pengaturan::all()->pluck('value', 'key');
+        $faq = Faq::orderBy('urutan')->get();
+        $testimoni = Testimoni::orderBy('created_at', 'desc')->get();
+        $galeri = Galeri::orderBy('urutan')->get();
+        $logAktivitas = LogAktivitas::with('user')->orderBy('created_at', 'desc')->take(50)->get();
+        $program = Program::with(['modul'])->withCount(['kelas'])->orderBy('urutan')->get();
+        $akun = User::with(['roles', 'guru', 'orangtua'])->orderBy('nama')->get();
+
+        // Hitung stats langsung dari koleksi yang sudah di-load + 1 query agregat kehadiran bulan ini
+        $siswaAktif = $siswa->where('status', 'aktif');
+        $distribusiLevel = $siswaAktif
+            ->groupBy('level_saat_ini')
+            ->map(fn($group, $lvl) => ['level_saat_ini' => $lvl, 'count' => $group->count()])
+            ->values();
+
+        $absMonth = Absensi::select(
+            DB::raw('COUNT(*) as total'),
+            DB::raw("SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END) as hadir")
+        )->whereHas('sesi', function ($q) use ($now) {
+            $q->where('status_sesi', '!=', 'dibatalkan')
+              ->whereMonth('tanggal', $now->month)
+              ->whereYear('tanggal', $now->year);
+        })->first();
+
+        $totalAbsMonth = (int) ($absMonth->total ?? 0);
+        $hadirMonth = (int) ($absMonth->hadir ?? 0);
+        $persentaseKehadiran = $totalAbsMonth > 0 ? round(($hadirMonth / $totalAbsMonth) * 100, 1) : 100;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'stats' => [
+                    'stats' => [
+                        'total_siswa' => $siswaAktif->count(),
+                        'total_guru' => $guru->where('is_active', true)->count(),
+                        'total_kelas' => $kelas->whereIn('status', ['aktif', 'penuh'])->count(),
+                        'pendaftaran_menunggu' => $pendaftaran->where('status', 'menunggu')->count(),
+                        'asesmen_menunggu' => $asesmen->where('status', 'menunggu')->count(),
+                        'persentase_kehadiran' => $persentaseKehadiran,
+                    ],
+                    'distribusi_level' => $distribusiLevel,
+                    'pendaftaran_terbaru' => $pendaftaran->take(5)->values(),
+                    'asesmen_pending' => $asesmen->where('status', 'menunggu')->take(5)->values(),
+                ],
+                'pendaftaran' => $pendaftaran,
+                'siswa' => $siswa,
+                'orangtua' => $orangtua,
+                'guru' => $guru,
+                'kelas' => $kelas,
+                'sesi' => $sesi,
+                'asesmen' => $asesmen,
+                'waiting_list' => $waitingList,
+                'pengaturan' => $pengaturan,
+                'faq' => $faq,
+                'testimoni' => $testimoni,
+                'galeri' => $galeri,
+                'log_aktivitas' => $logAktivitas,
+                'program' => $program,
+                'akun' => $akun,
+            ],
+        ]);
+    }
+
     public function adminStats()
     {
         $totalSiswa = Siswa::where('status', 'aktif')->count();
@@ -123,8 +258,33 @@ class DashboardController extends Controller
             }
         ])->where('orangtua_id', $orangtua->id)->get();
 
+        // 1 query agregat kehadiran untuk SEMUA anak sekaligus (menghilangkan 5N+1 query)
+        $siswaIds = $allSiswa->pluck('id')->all();
+        $absCountsBySiswa = [];
+        if (!empty($siswaIds)) {
+            $rows = Absensi::select('siswa_id', 'status', DB::raw('COUNT(*) as cnt'))
+                ->whereIn('siswa_id', $siswaIds)
+                ->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'))
+                ->groupBy('siswa_id', 'status')
+                ->get();
+            foreach ($rows as $row) {
+                $absCountsBySiswa[$row->siswa_id][$row->status] = (int) $row->cnt;
+            }
+        }
+
+        // Batch load sesi terakhir hanya untuk anak yang tidak punya kelas aktif (lulus/nonaktif)
+        $fallbackSesiIds = $allSiswa
+            ->filter(fn($s) => !$s->kelas && $s->absensi->isNotEmpty() && $s->absensi->first()->sesi_id)
+            ->map(fn($s) => $s->absensi->first()->sesi_id)
+            ->unique()
+            ->values()
+            ->all();
+        $fallbackSesiMap = !empty($fallbackSesiIds)
+            ? SesiBelajar::with(['kelas.program', 'guru'])->whereIn('id', $fallbackSesiIds)->get()->keyBy('id')
+            : collect();
+
         // Reshape each siswa to include computed fields expected by frontend
-        $children = $allSiswa->map(function ($s) {
+        $children = $allSiswa->map(function ($s) use ($absCountsBySiswa, $fallbackSesiMap) {
             $kelasResolved = $s->kelas;
             $tutorResolved = $s->kelas?->guru;
 
@@ -132,7 +292,7 @@ class DashboardController extends Controller
             if (!$kelasResolved) {
                 $lastAbs = $s->absensi->first();
                 if ($lastAbs && $lastAbs->sesi_id) {
-                    $lastSesi = SesiBelajar::with(['kelas.program', 'guru'])->find($lastAbs->sesi_id);
+                    $lastSesi = $fallbackSesiMap->get($lastAbs->sesi_id);
                     $kelasResolved = $lastSesi?->kelas;
                     $tutorResolved = $lastSesi?->guru ?? $lastSesi?->kelas?->guru;
                 }
@@ -141,14 +301,13 @@ class DashboardController extends Controller
                 $tutorResolved = $s->asesmen->first()->guru;
             }
 
-            // Rekap penuh seluruh absensi (tidak terpotong limit take(20))
-            $absAllQuery = Absensi::where('siswa_id', $s->id)
-                ->whereHas('sesi', fn($sq) => $sq->where('status_sesi', '!=', 'dibatalkan'));
-            $totalAbs = (clone $absAllQuery)->count();
-            $hadirAbs = (clone $absAllQuery)->where('status', 'hadir')->count();
-            $izinAbs = (clone $absAllQuery)->where('status', 'izin')->count();
-            $sakitAbs = (clone $absAllQuery)->where('status', 'sakit')->count();
-            $alphaAbs = (clone $absAllQuery)->where('status', 'alpha')->count();
+            // Rekap penuh seluruh absensi dari 1 query agregat
+            $counts = $absCountsBySiswa[$s->id] ?? [];
+            $hadirAbs = $counts['hadir'] ?? 0;
+            $izinAbs = $counts['izin'] ?? 0;
+            $sakitAbs = $counts['sakit'] ?? 0;
+            $alphaAbs = $counts['alpha'] ?? 0;
+            $totalAbs = $hadirAbs + $izinAbs + $sakitAbs + $alphaAbs;
 
             return array_merge($s->toArray(), [
                 'kelas' => $kelasResolved,

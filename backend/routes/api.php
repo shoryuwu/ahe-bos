@@ -124,8 +124,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     |--------------------------------------------------------------------------
     */
     Route::middleware('role:admin')->group(function () {
-        // Dashboard Stats
+        // Dashboard Stats & Bootstrap
         Route::get('/dashboard/admin/stats', [DashboardController::class, 'adminStats']);
+        Route::get('/dashboard/admin/bootstrap', [DashboardController::class, 'adminBootstrap']);
 
         // Siswa Management
         Route::post('/siswa', [SiswaController::class, 'store']);

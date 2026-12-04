@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -359,38 +359,44 @@ export default function AdminDashboard() {
   }
 
 
-  // Load Admin Data
+  const hasLoadedOnceRef = useRef(false);
+
+  // Load Admin Data — 1 single bootstrap request (replaces 16 serial requests!)
   async function loadAdminData() {
-    setLoading(true);
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     try {
       const token = localStorage.getItem("ahe_token");
-      const authHeaders: HeadersInit = { Accept: "application/json" };
-      if (token) authHeaders.Authorization = `Bearer ${token}`;
+      if (!token) {
+        window.location.href = "/login";
+        return;
+      }
+      const authHeaders: HeadersInit = {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      };
 
-      const apiFetch = (url: string) =>
-        fetch(url, { headers: authHeaders }).then((r) => r.json()).catch(() => ({ success: false }));
+      const res = await fetch("/api/dashboard/admin/bootstrap", { headers: authHeaders });
+      if (res.status === 401 || res.status === 403) {
+        localStorage.removeItem("ahe_token");
+        localStorage.removeItem("ahe_user");
+        document.cookie = "ahe_token=; path=/; max-age=0";
+        document.cookie = "ahe_role=; path=/; max-age=0";
+        window.location.href = "/login";
+        return;
+      }
 
-      const [stRes, regRes, sisRes, ortRes, gurRes, kelRes, sesRes, asmRes, waitRes, setRes, faqRes, tesRes, galRes, logRes, prgRes, aknRes] =
-        await Promise.all([
-          apiFetch("/api/dashboard/admin/stats"),
-          apiFetch("/api/pendaftaran"),
-          apiFetch("/api/siswa"),
-          apiFetch("/api/orangtua"),
-          apiFetch("/api/guru"),
-          apiFetch("/api/kelas"),
-          apiFetch("/api/sesi"),
-          apiFetch("/api/asesmen"),
-          apiFetch("/api/waiting-list"),
-          apiFetch("/api/pengaturan"),
-          apiFetch("/api/faq?all=true"),
-          apiFetch("/api/testimoni?all=true"),
-          apiFetch("/api/galeri"),
-          apiFetch("/api/log-aktivitas"),
-          apiFetch("/api/program"),
-          apiFetch("/api/akun"),
-        ]);
+      const json = await res.json();
+      if (!res.ok || !json?.data) {
+        notify("error", json?.error || "Gagal memuat data panel Admin.");
+        return;
+      }
 
-      // Format admin stats properly for DashboardTab
+      const d = json.data;
+      const stRes = d.stats || {};
+      const classesData = Array.isArray(d.kelas) ? d.kelas : [];
+
       const distLevel: Record<string, number> = {};
       if (Array.isArray(stRes.distribusi_level)) {
         stRes.distribusi_level.forEach((item: any) => {
@@ -398,21 +404,17 @@ export default function AdminDashboard() {
             distLevel[item.level_saat_ini] = item.count;
           }
         });
-      } else if (stRes.distribusiLevel && typeof stRes.distribusiLevel === "object") {
-        Object.assign(distLevel, stRes.distribusiLevel);
       }
-
-      const classesData = Array.isArray(kelRes.data) ? kelRes.data : [];
 
       setStats({
         kpi: {
-          siswaAktif: stRes.stats?.total_siswa ?? stRes.kpi?.siswaAktif ?? (Array.isArray(sisRes.data) ? sisRes.data.length : 0),
-          totalSiswa: stRes.stats?.total_siswa ?? stRes.kpi?.totalSiswa ?? (Array.isArray(sisRes.data) ? sisRes.data.length : 0),
-          persentaseKehadiran: stRes.stats?.persentase_kehadiran ?? stRes.kpi?.persentaseKehadiran ?? 100,
-          pendaftaranMenunggu: stRes.stats?.pendaftaran_menunggu ?? stRes.kpi?.pendaftaranMenunggu ?? 0,
-          asesmenMenunggu: stRes.stats?.asesmen_menunggu ?? stRes.kpi?.asesmenMenunggu ?? 0,
-          totalGuru: stRes.stats?.total_guru ?? stRes.kpi?.totalGuru ?? (Array.isArray(gurRes.data) ? gurRes.data.length : 0),
-          totalKelas: stRes.stats?.total_kelas ?? stRes.kpi?.totalKelas ?? (Array.isArray(kelRes.data) ? kelRes.data.length : 0),
+          siswaAktif: stRes.stats?.total_siswa ?? (Array.isArray(d.siswa) ? d.siswa.length : 0),
+          totalSiswa: stRes.stats?.total_siswa ?? (Array.isArray(d.siswa) ? d.siswa.length : 0),
+          persentaseKehadiran: stRes.stats?.persentase_kehadiran ?? 100,
+          pendaftaranMenunggu: stRes.stats?.pendaftaran_menunggu ?? 0,
+          asesmenMenunggu: stRes.stats?.asesmen_menunggu ?? 0,
+          totalGuru: stRes.stats?.total_guru ?? (Array.isArray(d.guru) ? d.guru.length : 0),
+          totalKelas: stRes.stats?.total_kelas ?? classesData.length,
         },
         distribusiLevel: distLevel,
         kapasitasKelas: classesData.map((k: any) => ({
@@ -424,37 +426,32 @@ export default function AdminDashboard() {
         })),
       });
 
-      // Most endpoints return { data: [...] } without success:true
-      const regList = Array.isArray(regRes.data) ? regRes.data : (regRes.data?.items || []);
-      if (regList.length > 0 || regRes.data) setPendaftaranList(regList);
+      if (Array.isArray(d.pendaftaran)) setPendaftaranList(d.pendaftaran);
+      if (Array.isArray(d.siswa)) setSiswaList(d.siswa);
+      if (Array.isArray(d.orangtua)) setOrangtuaList(d.orangtua);
+      if (Array.isArray(d.guru)) setGuruList(d.guru);
 
-      if (sisRes.data) setSiswaList(sisRes.data.items || sisRes.data || []);
-      if (ortRes.data) setOrangtuaList(ortRes.data || []);
-      if (gurRes.data) setGuruList(gurRes.data || []);
-      if (kelRes.data) {
-        const normalizedKelas = (Array.isArray(kelRes.data) ? kelRes.data : []).map((k: any) => ({
-          ...k,
-          siswa_count: k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.filter((s: any) => !s.status || s.status === "aktif").length : 0),
-          guru_nama: k.guru_nama || (typeof k.guru === "object" ? k.guru?.nama : k.guru) || "-",
-          program_nama: k.program_nama || (typeof k.program === "object" ? k.program?.nama : k.program) || "-",
-          kapasitas: k.kapasitas || 2,
-        }));
-        setKelasList(normalizedKelas);
-      }
-      if (sesRes.data) setSesiList(sesRes.data || []);
-      if (asmRes.data) setAsesmenList(asmRes.data || []);
-      if (waitRes.data) setWaitingList(waitRes.data || []);
-      // pengaturan may return { data: { key: value } } object
-      if (setRes.data) setSettingsMap(setRes.data || {});
-      // faq/testimoni may wrap in success+data
-      if (faqRes.data) setFaqList(faqRes.data || []);
-      if (tesRes.data) setTestimoniList(tesRes.data || []);
-      if (galRes.data) setGaleriList(galRes.data || []);
-      // log-aktivitas returns paginated: { data: [...], total, ... }
-      if (logRes.data) setLogList(Array.isArray(logRes.data) ? logRes.data : (logRes.data || []));
-      if (prgRes.data) setProgramList(prgRes.data || []);
-      if (aknRes.data) setAkunList(aknRes.data || []);
+      const normalizedKelas = classesData.map((k: any) => ({
+        ...k,
+        siswa_count: k.siswa_count ?? (Array.isArray(k.siswa) ? k.siswa.filter((s: any) => !s.status || s.status === "aktif").length : 0),
+        guru_nama: k.guru_nama || (typeof k.guru === "object" ? k.guru?.nama : k.guru) || "-",
+        program_nama: k.program_nama || (typeof k.program === "object" ? k.program?.nama : k.program) || "-",
+        kapasitas: k.kapasitas || 2,
+      }));
+      setKelasList(normalizedKelas);
 
+      if (Array.isArray(d.sesi)) setSesiList(d.sesi);
+      if (Array.isArray(d.asesmen)) setAsesmenList(d.asesmen);
+      if (Array.isArray(d.waiting_list)) setWaitingList(d.waiting_list);
+      if (d.pengaturan && typeof d.pengaturan === "object") setSettingsMap(d.pengaturan);
+      if (Array.isArray(d.faq)) setFaqList(d.faq);
+      if (Array.isArray(d.testimoni)) setTestimoniList(d.testimoni);
+      if (Array.isArray(d.galeri)) setGaleriList(d.galeri);
+      if (Array.isArray(d.log_aktivitas)) setLogList(d.log_aktivitas);
+      if (Array.isArray(d.program)) setProgramList(d.program);
+      if (Array.isArray(d.akun)) setAkunList(d.akun);
+
+      hasLoadedOnceRef.current = true;
     } catch {
       notify("error", "Gagal menghubungkan ke data server.");
     } finally {
