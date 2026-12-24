@@ -53,6 +53,7 @@ export function MethodSection() {
             {methodSteps.map((step, i) => (
               <motion.button
                 key={step.step}
+                aria-current={i === activeStep ? "step" : undefined}
                 onClick={() => setActiveStep(i)}
                 initial={{ opacity: 0, x: -20 }}
                 whileInView={{ opacity: 1, x: 0 }}
@@ -196,9 +197,9 @@ export function MethodSection() {
           initial={{ opacity: 0 }}
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
-          className="mt-16 p-6 rounded-3xl bg-muted/50 border border-border"
+          className="mt-8 p-4 sm:mt-16 sm:p-6 rounded-3xl bg-muted/50 border border-border"
         >
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <span className="text-sm font-medium text-foreground">Progress Metode Pembelajaran</span>
             <span className="text-sm text-muted-foreground">{activeStep + 1} / {methodSteps.length} tahap</span>
           </div>
@@ -209,13 +210,14 @@ export function MethodSection() {
               transition={{ duration: 0.4 }}
             />
           </div>
-          <div className="flex justify-between mt-3">
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex lg:justify-between">
             {methodSteps.map((step, i) => (
               <button
                 key={step.step}
                 onClick={() => setActiveStep(i)}
                 className={cn(
-                  "text-xs transition-colors",
+                  "min-h-11 rounded-lg px-1 text-xs transition-colors hover:bg-muted",
+                  i === activeStep && "bg-purple-100 dark:bg-purple-950",
                   i <= activeStep ? "text-[var(--ahe-purple)] font-medium" : "text-muted-foreground"
                 )}
               >

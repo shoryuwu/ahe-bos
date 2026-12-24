@@ -1,50 +1,23 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
-  Calendar as CalendarIcon,
-  TrendingUp,
-  User,
-  GraduationCap,
   Clock,
-  Download,
   Play,
   X,
   BookOpen,
   Star,
-  FileText,
   CheckCircle2,
-  Zap,
-  Heart,
-  Library,
   CalendarCheck,
-  Smile,
-  Meh,
-  Frown,
-  BadgeCheck,
-  AlertTriangle,
-  Flame,
   MessageSquare,
-  ChevronRight,
   Trophy,
   Loader2,
   Users,
   Sparkles,
   Award,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
-import { cn } from "@/lib/utils";
 
 const AHE_STEPS = [
   { num: 1, label: "Senam Otak" },
@@ -74,7 +47,6 @@ export default function ParentDashboard() {
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [selectedChildId, setSelectedChildId] = useState<string>("");
   const [showAllVocab, setShowAllVocab] = useState(false);
-  const [activeTab, setActiveTab] = useState("overview");
 
   // Video modal
   const [playingVideo, setPlayingVideo] = useState<any | null>(null);
@@ -142,6 +114,7 @@ export default function ParentDashboard() {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <DashboardHeader
+          mobileTitle="Portal Orang Tua"
           title="Dashboard Orang Tua"
           subtitle="Monitoring perkembangan ananda"
           userName={ortu?.nama || "Orang Tua"}
@@ -269,12 +242,6 @@ export default function ParentDashboard() {
     daftar: kosakataDict,
   };
 
-  // --- Stub untuk video & modul (belum ada di API) ---
-  const video: unknown[] = [];
-  const modul: unknown[] = [];
-
-
-
   const indicatorList = [
     { label: "Mengenal Huruf", val: indikator.mengenal_huruf, color: "bg-purple-600" },
     { label: "Membaca Suku Kata", val: indikator.membaca_suku_kata, color: "bg-fuchsia-600" },
@@ -285,18 +252,19 @@ export default function ParentDashboard() {
 
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-clip">
       <DashboardHeader
+        mobileTitle="Portal Orang Tua"
         title="Dashboard Perkembangan Belajar"
         subtitle={`Monitoring ananda ${child.nama} di AHE Karang Joang`}
         userName={ortu?.nama || "Orang Tua"}
         userRole="orangtua"
       />
 
-      <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
-        {/* SIBLING SWITCHER (Anti-slop pattern from skill) */}
+      <main className="min-w-0 flex-1 p-3 sm:p-5 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+        {/* Pilih anak */}
         {children.length > 1 && (
-          <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex items-center gap-2">
+          <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-slate-500 px-2 uppercase">
               Pilih Ananda:
             </span>
@@ -319,13 +287,13 @@ export default function ParentDashboard() {
         )}
 
         {/* HERO CHILD PROFILE BANNER */}
-        <div className="bg-linear-to-r from-purple-700 via-fuchsia-600 to-orange-500 rounded-3xl p-6 sm:p-8 text-white shadow-lg shadow-purple-700/15 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-white/20 backdrop-blur-xs border-2 border-white/40 flex items-center justify-center text-2xl font-black text-white shadow-inner">
-              {child.nama.charAt(0)}
+        <div className="bg-linear-to-r from-purple-700 via-fuchsia-600 to-orange-500 rounded-3xl p-4 sm:p-8 text-white shadow-lg shadow-purple-700/15 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="flex min-w-0 max-w-full items-center gap-3 sm:gap-4 wrap-anywhere">
+            <div className="w-12 h-12 sm:w-20 sm:h-20 rounded-3xl bg-white/20 backdrop-blur-xs border-2 border-white/40 flex items-center justify-center text-2xl font-black text-white shadow-inner shrink-0">
+              {child.nama?.charAt(0) || "A"}
             </div>
             <div>
-              <div className="flex items-center gap-2 mb-1">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider bg-white/25 px-2.5 py-0.5 rounded-full">
                   {child.level_saat_ini.toUpperCase()}
                 </span>
@@ -333,7 +301,7 @@ export default function ParentDashboard() {
                   Status: {child.status.toUpperCase()}
                 </span>
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              <h2 className="text-xl sm:text-3xl font-extrabold tracking-tight">
                 {child.nama}
               </h2>
               <p className="text-xs text-white/80 mt-1">
@@ -343,7 +311,7 @@ export default function ParentDashboard() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="grid grid-cols-2 gap-3 w-full md:w-auto xl:grid-cols-4">
             <div className="bg-white/10 backdrop-blur-xs border border-white/20 rounded-2xl p-3 text-center flex-1 md:flex-initial min-w-25">
               <span className="text-[10px] uppercase font-bold text-white/70 block">
                 Kehadiran

@@ -3,14 +3,17 @@
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { ChevronRight, MessageCircle, Star, TrendingUp, Users, Award, GraduationCap, Trophy, Sparkles } from "lucide-react";
+import {
+  ChevronRight,
+  MessageCircle,
+  Star,
+  Users,
+  GraduationCap,
+  Trophy,
+  Sparkles,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { stats } from "@/data";
-
-const floatingCards = [
-  { icon: "📚", label: "Belajar Seru!", delay: 0, position: "top-8 right-8 md:top-12 md:right-0" },
-  { icon: "⭐", label: "95% Berhasil", delay: 0.5, position: "bottom-16 left-4 md:bottom-20 md:left-0" },
-];
 
 const statIcons: Record<string, React.ReactNode> = {
   "👦": <Users className="w-5 h-5 text-white" />,
@@ -42,15 +45,15 @@ export function HeroSection() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center">
           {/* Left: Text */}
           <motion.div
-            initial={{ opacity: 0, y: 40 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: "easeOut" }}
+            transition={{ duration: 0.5, ease: "easeOut" }}
           >
             {/* Badge */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.8 }}
+              initial={false}
               animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: 0.2 }}
+              transition={{ duration: 0.3 }}
               className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm rounded-full px-4 py-2 mb-6"
             >
               <span className="text-base">🌟</span>
@@ -199,17 +202,16 @@ export function HeroSection() {
 
         {/* Stats Row */}
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.6 }}
+          transition={{ duration: 0.5 }}
           className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mt-10 md:mt-16"
         >
-          {stats.map((stat, i) => (
+          {stats.map((stat) => (
             <motion.div
               key={stat.label}
-              initial={{ opacity: 0, y: 20 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.7 + i * 0.1 }}
               className="glass rounded-2xl p-5 text-center flex flex-col items-center justify-center"
             >
               <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/10 flex items-center justify-center text-white mb-3">

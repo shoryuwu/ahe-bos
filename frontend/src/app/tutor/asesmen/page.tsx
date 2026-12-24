@@ -8,7 +8,6 @@ import {
   AlertCircle,
   Loader2,
   Clock,
-  Sparkles,
 } from "lucide-react";
 
 interface SiswaItem {
@@ -27,10 +26,10 @@ export default function TutorAsesmenPage() {
   const [catatan, setCatatan] = useState("");
   const [rekomendasi, setRekomendasi] = useState<"lulus" | "belum-siap">("lulus");
 
-  const [checklists, setChecklists] = useState<string[]>([
+  const checklists = [
     "Dapat membedakan huruf fonik secara visual dan bunyi",
     "Mampu mengeja 10 kombinasi suku kata tanpa bantuan",
-  ]);
+  ];
 
   const [asesmenList, setAsesmenList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

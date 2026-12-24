@@ -3,65 +3,65 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  Users,
-  GraduationCap,
-  Calendar as CalendarIcon,
-  TrendingUp,
-  Search,
-  Plus,
-  Filter,
-  CheckCircle,
-  FileCheck,
-  Award,
   AlertCircle,
-  ChevronRight,
-  Clock,
-  BookOpen,
-  ArrowRight,
-  Sparkles,
   Phone,
-  Mail,
-  UserCheck,
   CheckCircle2,
-  XCircle,
-  Clock3,
   CalendarCheck,
-  FolderOpen,
-  ClipboardList,
   FileText,
-  Settings,
-  Printer,
-  Trash2,
   Edit,
-  Save,
-  MessageSquare,
   MessageCircle,
-  Shield,
   Key,
-  Eye,
-  EyeOff,
   Star,
   RefreshCw,
   Loader2,
   AlertTriangle,
-  Activity,
 } from "lucide-react";
-import { AdminSidebar } from "@/components/dashboard/AdminSidebar";
+import dynamic from "next/dynamic";
+import { AdminSidebar, adminMenuItems } from "@/components/dashboard/AdminSidebar";
+import { useSidebar } from "@/components/dashboard/DashboardSidebar";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { DashboardTab } from "@/components/admin/tabs/DashboardTab";
-import { PendaftaranTab } from "@/components/admin/tabs/PendaftaranTab";
-import { SiswaTab } from "@/components/admin/tabs/SiswaTab";
-import { OrangtuaTab } from "@/components/admin/tabs/OrangtuaTab";
-import { GuruTab } from "@/components/admin/tabs/GuruTab";
-import { KelasTab } from "@/components/admin/tabs/KelasTab";
-import { MonitoringTab } from "@/components/admin/tabs/MonitoringTab";
-import { KenaikanLevelTab } from "@/components/admin/tabs/KenaikanLevelTab";
-import { LaporanTab } from "@/components/admin/tabs/LaporanTab";
-import { PengaturanTab } from "@/components/admin/tabs/PengaturanTab";
+
+const PendaftaranTab = dynamic(
+  () => import("@/components/admin/tabs/PendaftaranTab").then((m) => m.PendaftaranTab),
+  { ssr: false }
+);
+const SiswaTab = dynamic(
+  () => import("@/components/admin/tabs/SiswaTab").then((m) => m.SiswaTab),
+  { ssr: false }
+);
+const OrangtuaTab = dynamic(
+  () => import("@/components/admin/tabs/OrangtuaTab").then((m) => m.OrangtuaTab),
+  { ssr: false }
+);
+const GuruTab = dynamic(
+  () => import("@/components/admin/tabs/GuruTab").then((m) => m.GuruTab),
+  { ssr: false }
+);
+const KelasTab = dynamic(
+  () => import("@/components/admin/tabs/KelasTab").then((m) => m.KelasTab),
+  { ssr: false }
+);
+const MonitoringTab = dynamic(
+  () => import("@/components/admin/tabs/MonitoringTab").then((m) => m.MonitoringTab),
+  { ssr: false }
+);
+const KenaikanLevelTab = dynamic(
+  () => import("@/components/admin/tabs/KenaikanLevelTab").then((m) => m.KenaikanLevelTab),
+  { ssr: false }
+);
+const LaporanTab = dynamic(
+  () => import("@/components/admin/tabs/LaporanTab").then((m) => m.LaporanTab),
+  { ssr: false }
+);
+const PengaturanTab = dynamic(
+  () => import("@/components/admin/tabs/PengaturanTab").then((m) => m.PengaturanTab),
+  { ssr: false }
+);
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState("dashboard");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebar = useSidebar();
   const [loading, setLoading] = useState(true);
 
   // Sync activeTab with URL search params (?tab=...)
@@ -213,12 +213,6 @@ export default function AdminDashboard() {
     alamat: "",
     hubungan: "ibu",
   });
-  const [resetPasswordResult, setResetPasswordResult] = useState<{
-    email: string;
-    password_baru: string;
-    nama: string;
-    no_wa: string;
-  } | null>(null);
 
   // Class Management Modals
   const [showAddClassModal, setShowAddClassModal] = useState(false);
@@ -491,41 +485,6 @@ export default function AdminDashboard() {
     });
   }
 
-  // Handle Postpone Registration
-  function handlePostponeRegistration(id: string) {
-    setDialogInputValue("");
-    setDialogModal({
-      title: "Tunda Pendaftaran Siswa",
-      message: "Masukkan catatan penundaan atau jadwal tunggu untuk calon siswa ini:",
-      variant: "warning",
-      confirmText: "Simpan Penundaan",
-      inputLabel: "Catatan Penundaan *",
-      inputPlaceholder: "Contoh: Menunggu konfirmasi jadwal orang tua bulan depan...",
-      onConfirm: async (catatan) => {
-        if (!catatan?.trim()) {
-          notify("error", "Catatan penundaan wajib diisi.");
-          return;
-        }
-        try {
-          const res = await authFetch(`/api/pendaftaran/${id}/tunda`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ catatan_admin: catatan.trim() }),
-          });
-          const json = await res.json();
-          if (json.success) {
-            notify("success", "Pendaftaran ditunda.");
-            loadAdminData();
-          } else {
-            notify("error", json.error || "Gagal memproses penundaan.");
-          }
-        } catch {
-          notify("error", "Terjadi kesalahan server.");
-        }
-      },
-    });
-  }
-
   // Handle Create Student Manual
   async function handleCreateStudent(e: React.FormEvent) {
     e.preventDefault();
@@ -738,36 +697,6 @@ export default function AdminDashboard() {
     } finally {
       setIsProcessing(false);
     }
-  }
-
-  // Handle Reset Parent Password
-  function handleResetParentPassword(parent: any) {
-    setDialogModal({
-      title: "Reset Kata Sandi Wali Murid",
-      message: `Reset kata sandi akun login untuk ${parent.nama}? Password baru acak akan dibuatkan secara otomatis.`,
-      variant: "warning",
-      confirmText: "Ya, Reset Password",
-      onConfirm: async () => {
-        setIsProcessing(true);
-        try {
-          const res = await authFetch(`/api/orangtua/${parent.id}/reset-password`, {
-            method: "POST",
-          });
-          const json = await res.json();
-          if (json.success) {
-            setResetPasswordResult(json.data);
-            notify("success", `Kata sandi akun ${parent.nama} berhasil direset!`);
-            loadAdminData();
-          } else {
-            notify("error", json.error || "Gagal mereset kata sandi.");
-          }
-        } catch {
-          notify("error", "Terjadi kesalahan server.");
-        } finally {
-          setIsProcessing(false);
-        }
-      },
-    });
   }
 
   // Handle Create Class
@@ -1569,13 +1498,12 @@ export default function AdminDashboard() {
   });
 
   return (
-    <div className="flex min-h-screen bg-slate-50/50">
+    <div className="flex min-h-screen bg-slate-50/50 overflow-x-clip">
       {/* Sidebar Navigation */}
       <AdminSidebar
         activeTab={activeTab}
         setActiveTab={handleTabChange}
-        open={sidebarOpen}
-        setOpen={setSidebarOpen}
+        sidebar={sidebar}
         pendingPendaftaranCount={
           stats?.kpi?.pendaftaranMenunggu ||
           pendaftaranList.filter((p) => p.status === "menunggu").length
@@ -1585,6 +1513,7 @@ export default function AdminDashboard() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader
+          mobileTitle={adminMenuItems.find((item) => item.id === activeTab)?.label}
           title={
             activeTab === "dashboard"
               ? "Ringkasan Operasional Bimbel"
@@ -1609,8 +1538,7 @@ export default function AdminDashboard() {
           subtitle="Panel Administrasi Resmi AHE Karang Joang"
           userName="Administrator"
           userRole="admin"
-          showSidebarToggle={true}
-          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          sidebar={sidebar}
         />
 
         {/* Feedback Alert Toast */}
@@ -1634,7 +1562,7 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        <main className="flex-1 p-4 md:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
+        <main className="min-w-0 flex-1 p-3 sm:p-5 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 text-slate-400 space-y-3">
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -2517,55 +2445,6 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Hasil Reset Password Akun Orang Tua */}
-      {resetPasswordResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 animate-in fade-in text-center">
-            <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto mb-3">
-              <Key className="w-6 h-6" />
-            </div>
-            <h3 className="text-base font-bold text-slate-900 mb-1">
-              Kata Sandi Baru Dibuat!
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Akun login untuk wali murid <strong>{resetPasswordResult.nama}</strong> berhasil diperbarui.
-            </p>
-
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 text-left space-y-2 mb-4 text-xs font-mono">
-              <div>
-                <span className="text-[10px] text-slate-400 block font-sans">Email Login:</span>
-                <span className="font-bold text-slate-800 break-all">{resetPasswordResult.email}</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block font-sans">Password Baru:</span>
-                <span className="font-bold text-purple-700 text-sm">{resetPasswordResult.password_baru}</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <a
-                href={`https://wa.me/${resetPasswordResult.no_wa.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                  `Halo Bapak/Ibu ${resetPasswordResult.nama}, kata sandi akun portal AHE Anda telah direset.\n\nEmail: ${resetPasswordResult.email}\nPassword: ${resetPasswordResult.password_baru}\n\nSilakan login di http://localhost:3000/login`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>Kirim Password via WhatsApp</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => setResetPasswordResult(null)}
-                className="w-full py-2 rounded-xl text-slate-600 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
           </div>
         </div>
       )}

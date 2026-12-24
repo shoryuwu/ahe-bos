@@ -2,9 +2,6 @@
 
 import React, { useState, useEffect } from "react";
 import {
-  TrendingUp,
-  Search,
-  BookOpen,
   Save,
   CheckCircle2,
   AlertCircle,
@@ -162,8 +159,6 @@ export default function TutorProgressPage() {
       </div>
     );
   }
-
-  const currentStudent = students.find((s) => s.id === selectedStudentId);
 
   return (
     <div className="space-y-6">

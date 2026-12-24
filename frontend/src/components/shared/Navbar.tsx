@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Menu, ChevronRight, LogIn, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { NAV_LINKS, SITE_NAME } from "@/constants";
 import { cn } from "@/lib/utils";
 
@@ -26,9 +26,17 @@ export function Navbar() {
   }, []);
 
   useEffect(() => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("ahe_token") : null;
+    if (!token) return;
+
     async function checkAuth() {
       try {
-        const res = await fetch("/api/auth/me");
+        const res = await fetch("/api/auth/me", {
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        });
         if (res.ok) {
           const json = await res.json();
           if (json.success && json.data) {
@@ -88,7 +96,7 @@ export function Navbar() {
           </Link>
 
           {/* Desktop Nav */}
-          <ul className="hidden md:flex items-center gap-1">
+          <ul className="hidden xl:flex items-center gap-1">
             {NAV_LINKS.map((link) => (
               <li key={link.href}>
                 <Link
@@ -107,62 +115,63 @@ export function Navbar() {
           </ul>
 
           {/* CTA Desktop */}
-          <div className="hidden md:flex items-center gap-2.5">
+          <div className="hidden xl:flex items-center gap-2.5">
             {user ? (
-              <Link href={getDashboardLink()}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    "text-xs font-semibold gap-1.5 transition-all",
-                    scrolled
-                      ? "bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100"
-                      : "bg-white/20 text-white border-white/30 hover:bg-white/30 backdrop-blur-sm"
-                  )}
-                >
-                  <LayoutDashboard className="w-3.5 h-3.5" />
-                  Dashboard ({user.role})
-                </Button>
-              </Link>
+              <Button
+                nativeButton={false}
+                render={<Link href={getDashboardLink()} />}
+                variant="outline"
+                size="sm"
+                className={cn(
+                  "text-xs font-semibold gap-1.5 transition-all",
+                  scrolled
+                    ? "bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100"
+                    : "bg-white/20 text-white border-white/30 hover:bg-white/30 backdrop-blur-sm"
+                )}
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                Dashboard ({user.role})
+              </Button>
             ) : (
-              <Link href="/login">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={cn(
-                    "text-xs font-semibold gap-1.5 transition-all",
-                    scrolled ? "text-foreground hover:bg-muted" : "text-white hover:bg-white/10"
-                  )}
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  Masuk Akun
-                </Button>
-              </Link>
+              <Button
+                nativeButton={false}
+                render={<Link href="/login" />}
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  "text-xs font-semibold gap-1.5 transition-all",
+                  scrolled ? "text-foreground hover:bg-muted" : "text-white hover:bg-white/10"
+                )}
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Masuk Akun
+              </Button>
             )}
 
-            <Link href="/daftar">
-              <Button
-                size="sm"
-                className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-semibold shadow-md hover:shadow-lg transition-all gap-1.5 text-xs px-4"
-              >
-                Daftar Baru
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Button>
-            </Link>
+            <Button
+              nativeButton={false}
+              render={<Link href="/daftar" />}
+              size="sm"
+              className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-semibold shadow-md hover:shadow-lg transition-all gap-1.5 text-xs px-4"
+            >
+              Daftar Baru
+              <ChevronRight className="w-3.5 h-3.5" />
+            </Button>
           </div>
 
           {/* Mobile Menu */}
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger
               className={cn(
-                "md:hidden p-2 rounded-lg transition-colors",
+                "xl:hidden p-3 rounded-lg transition-colors",
                 scrolled ? "text-foreground hover:bg-muted" : "text-white hover:bg-white/10"
               )}
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
             </SheetTrigger>
-            <SheetContent side="right" className="w-72 pt-12">
+            <SheetContent side="right" className="overflow-y-auto px-3 pt-12 pb-6 data-[side=right]:w-[min(20rem,90vw)]">
+              <SheetTitle className="sr-only">Menu utama</SheetTitle>
               <div className="flex flex-col gap-1">
                 {NAV_LINKS.map((link) => (
                   <Link
@@ -176,25 +185,19 @@ export function Navbar() {
                 ))}
                 <div className="mt-4 flex flex-col gap-2 pt-4 border-t border-slate-100">
                   {user ? (
-                    <Link href={getDashboardLink()} onClick={() => setOpen(false)}>
-                      <Button variant="outline" className="w-full justify-center gap-2 border-purple-200 text-purple-900 bg-purple-50">
-                        <LayoutDashboard className="w-4 h-4" />
-                        Dashboard ({user.role})
-                      </Button>
-                    </Link>
-                  ) : (
-                    <Link href="/login" onClick={() => setOpen(false)}>
-                      <Button variant="outline" className="w-full justify-center gap-2">
-                        <LogIn className="w-4 h-4" />
-                        Masuk Akun
-                      </Button>
-                    </Link>
-                  )}
-                  <Link href="/daftar" onClick={() => setOpen(false)}>
-                    <Button className="w-full bg-gradient-to-r from-orange-500 to-amber-500 text-white">
-                      Daftar Peserta Didik Baru
+                    <Button nativeButton={false} render={<Link href={getDashboardLink()} />} onClick={() => setOpen(false)} variant="outline" className="min-h-11 w-full justify-center gap-2 border-purple-200 text-purple-900 bg-purple-50">
+                      <LayoutDashboard className="w-4 h-4" />
+                      Dashboard ({user.role})
                     </Button>
-                  </Link>
+                  ) : (
+                    <Button nativeButton={false} render={<Link href="/login" />} onClick={() => setOpen(false)} variant="outline" className="min-h-11 w-full justify-center gap-2">
+                      <LogIn className="w-4 h-4" />
+                      Masuk Akun
+                    </Button>
+                  )}
+                  <Button nativeButton={false} render={<Link href="/daftar" />} onClick={() => setOpen(false)} className="min-h-11 w-full bg-gradient-to-r from-orange-500 to-amber-500 text-white">
+                    Daftar Peserta Didik Baru
+                  </Button>
                 </div>
               </div>
             </SheetContent>

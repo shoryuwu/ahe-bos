@@ -3,20 +3,14 @@
 import React, { useState, useEffect } from "react";
 import {
   BookOpen,
-  Calendar,
-  Clock,
   CheckCircle2,
   AlertCircle,
   Save,
   Loader2,
-  Smile,
-  Meh,
-  Frown,
   Star,
   Users,
   Sparkles,
   Play,
-  Video,
 } from "lucide-react";
 
 interface KelasItem {

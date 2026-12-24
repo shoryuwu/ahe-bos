@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import Link from "next/link";
 import {
   Users,
@@ -65,9 +64,9 @@ export function DashboardTab({
   return (
     <div className="space-y-6">
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {/* Siswa Aktif */}
-        <div className="bg-card rounded-2xl p-5 border border-border shadow-xs flex items-center justify-between">
+        <div className="bg-card rounded-2xl p-3 sm:p-5 border border-border shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Siswa Aktif
@@ -82,13 +81,13 @@ export function DashboardTab({
               Presensi: {stats.kpi?.persentaseKehadiran ?? 0}%
             </span>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <Users className="w-6 h-6" />
           </div>
         </div>
 
         {/* Pendaftaran PPDB */}
-        <div className="bg-card rounded-2xl p-5 border border-border shadow-xs flex items-center justify-between">
+        <div className="bg-card rounded-2xl p-3 sm:p-5 border border-border shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               PPDB Baru
@@ -98,18 +97,18 @@ export function DashboardTab({
             </h4>
             <button
               onClick={() => onTabChange("pendaftaran")}
-              className="text-[11px] text-primary font-bold hover:underline inline-flex items-center gap-1 mt-0.5 cursor-pointer"
+              className="text-[11px] text-primary font-bold hover:underline inline-flex items-center gap-1 mt-0.5 text-left cursor-pointer"
             >
               Tinjau Berkas <ArrowRight className="w-3 h-3" />
             </button>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-[var(--ahe-orange)]/15 text-[var(--ahe-orange)] flex items-center justify-center shrink-0">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-[var(--ahe-orange)]/15 text-[var(--ahe-orange)] flex items-center justify-center shrink-0">
             <ClipboardList className="w-6 h-6" />
           </div>
         </div>
 
         {/* Asesmen Menunggu */}
-        <div className="bg-card rounded-2xl p-5 border border-border shadow-xs flex items-center justify-between">
+        <div className="bg-card rounded-2xl p-3 sm:p-5 border border-border shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Asesmen Level
@@ -119,18 +118,18 @@ export function DashboardTab({
             </h4>
             <button
               onClick={() => onTabChange("kenaikan-level")}
-              className="text-[11px] text-primary font-bold hover:underline inline-flex items-center gap-1 mt-0.5 cursor-pointer"
+              className="text-[11px] text-primary font-bold hover:underline inline-flex items-center gap-1 mt-0.5 text-left cursor-pointer"
             >
               Verifikasi Asesmen <ArrowRight className="w-3 h-3" />
             </button>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <Award className="w-6 h-6" />
           </div>
         </div>
 
         {/* Tutor & Kelas */}
-        <div className="bg-card rounded-2xl p-5 border border-border shadow-xs flex items-center justify-between">
+        <div className="bg-card rounded-2xl p-3 sm:p-5 border border-border shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               Tutor & Kelas
@@ -145,7 +144,7 @@ export function DashboardTab({
               Standar: Maks 6 anak/kelas
             </span>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <GraduationCap className="w-6 h-6" />
           </div>
         </div>
@@ -153,7 +152,7 @@ export function DashboardTab({
 
       {/* Urgent Alerts Section */}
       {totalAlerts === 0 ? (
-        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-3 text-xs">
+        <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex flex-col items-start sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 text-emerald-900 dark:text-emerald-200 font-semibold">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>Semua operasional bimbingan belajar berjalan lancar. Tidak ada antrean atau kendala mendesak.</span>
@@ -164,7 +163,7 @@ export function DashboardTab({
         </div>
       ) : (
         <div className="bg-card rounded-2xl p-5 border border-amber-200 dark:border-amber-900 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between pb-3 border-b border-border">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-4 h-4" />
@@ -185,7 +184,7 @@ export function DashboardTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             {pendingRegs.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-orange-50/90 dark:bg-orange-950/20 border border-orange-200/80 dark:border-orange-800 flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-orange-50/90 dark:bg-orange-950/20 border border-orange-200/80 dark:border-orange-800 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="font-bold text-orange-950 dark:text-orange-200 block">
                     {pendingRegs.length} Pendaftaran PPDB Menunggu
@@ -205,7 +204,7 @@ export function DashboardTab({
             )}
 
             {fullClasses.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800 flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-rose-50/90 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="font-bold text-rose-950 dark:text-rose-200 block">
                     {fullClasses.length} Rombel Penuh (6/6)
@@ -226,7 +225,7 @@ export function DashboardTab({
             )}
 
             {pendingAssessments.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-primary/10 border border-primary/20 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="font-bold text-foreground block">
                     {pendingAssessments.length} Asesmen Naik Level
@@ -246,7 +245,7 @@ export function DashboardTab({
             )}
 
             {lowAttendanceStudents.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800 flex items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="font-bold text-amber-950 dark:text-amber-200 block">
                     {lowAttendanceStudents.length} Presensi Perlu Perhatian
@@ -272,7 +271,7 @@ export function DashboardTab({
       {/* Operational Section: Kapasitas Kelas & Distribusi Level */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-card rounded-2xl p-6 border border-border shadow-xs">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 className="text-sm font-bold text-foreground">
                 Kapasitas Rombel Kelas Aktif
@@ -374,7 +373,7 @@ export function DashboardTab({
 
       {/* Real-time Activity Log Feed */}
       <div className="bg-card rounded-2xl p-6 border border-border shadow-xs">
-        <div className="flex items-center justify-between mb-4 pb-3 border-b border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-border">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <Activity className="w-4 h-4" />

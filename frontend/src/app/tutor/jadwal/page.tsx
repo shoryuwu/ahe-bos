@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Calendar, Clock, Users, BookOpen, PenTool, ArrowRight, Loader2 } from "lucide-react";
+import { Clock, PenTool, ArrowRight, Loader2 } from "lucide-react";
 
 export default function TutorJadwalPage() {
   const [classes, setClasses] = useState<{

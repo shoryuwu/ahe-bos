@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { Printer, ArrowLeft, BookOpen, Loader2 } from "lucide-react";
-import Link from "next/link";
 
 export default function RaporPrintPage() {
   const params = useParams();
@@ -48,7 +47,7 @@ export default function RaporPrintPage() {
     );
   }
 
-  const { siswa, orangtua, kelas, guru, kehadiran, indikator, catatan_evaluasi } = data;
+  const { siswa, kelas, guru, kehadiran, indikator, catatan_evaluasi } = data;
 
   function getPredicate(val: number) {
     if (val >= 85) return { grade: "A", label: "Sangat Baik" };
@@ -60,7 +59,7 @@ export default function RaporPrintPage() {
   return (
     <div className="min-h-screen bg-slate-100 py-6 px-4 print:bg-white print:p-0">
       {/* Top action bar (hidden during print) */}
-      <div className="max-w-3xl mx-auto mb-4 flex items-center justify-between print:hidden">
+      <div className="max-w-3xl mx-auto mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
         <button
           onClick={() => window.history.back()}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
@@ -71,7 +70,7 @@ export default function RaporPrintPage() {
 
         <button
           onClick={() => window.print()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md cursor-pointer transition-all"
+          className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md cursor-pointer transition-all"
         >
           <Printer className="w-4 h-4" />
           Cetak Rapor / Simpan PDF
@@ -79,15 +78,15 @@ export default function RaporPrintPage() {
       </div>
 
       {/* Rapor Sheet (A4 format) */}
-      <div className="max-w-3xl mx-auto bg-white p-8 sm:p-12 rounded-3xl shadow-sm border border-slate-200 print:border-none print:shadow-none print:p-6 print:rounded-none">
+      <div className="max-w-3xl mx-auto bg-white p-4 sm:p-8 md:p-12 rounded-3xl shadow-sm border border-slate-200 print:border-none print:shadow-none print:p-4 print:rounded-none">
         {/* Kop Surat Resmi */}
-        <div className="border-b-2 border-slate-900 pb-4 mb-6 flex items-center justify-between">
+        <div className="border-b-2 border-slate-900 pb-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:flex-row print:items-center">
           <div className="flex items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-purple-700 text-white flex items-center justify-center font-black text-xl">
-              <BookOpen className="w-8 h-8" />
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-purple-700 text-white flex items-center justify-center font-black text-xl shrink-0">
+              <BookOpen className="w-7 h-7 sm:w-8 sm:h-8" />
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900 uppercase">
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 uppercase">
                 BIMBINGAN BELAJAR ANAK HEBAT (AHE)
               </h1>
               <p className="text-xs font-bold text-purple-700 uppercase">
@@ -98,7 +97,7 @@ export default function RaporPrintPage() {
               </p>
             </div>
           </div>
-          <div className="text-right">
+          <div className="text-left sm:text-right print:text-right shrink-0">
             <span className="text-xs uppercase font-extrabold text-slate-400 block">
               Laporan Hasil Belajar
             </span>
@@ -109,7 +108,7 @@ export default function RaporPrintPage() {
         </div>
 
         {/* Identitas Siswa Grid */}
-        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-2 gap-4 text-xs mb-6 print:bg-white print:border-slate-300">
+        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-2 sm:gap-4 text-xs mb-6 print:bg-white print:border-slate-300">
           <div>
             <table className="w-full">
               <tbody>
@@ -188,7 +187,8 @@ export default function RaporPrintPage() {
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
             B. Capaian Kompetensi Membaca Fonik AHE
           </h3>
-          <table className="w-full text-xs border border-slate-200">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-xs border border-slate-200">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
               <tr>
                 <th className="py-2 px-3 text-left w-12">No</th>
@@ -246,6 +246,7 @@ export default function RaporPrintPage() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* 3. Catatan Evaluasi & Saran Guru */}

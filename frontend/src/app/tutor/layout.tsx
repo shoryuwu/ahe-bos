@@ -3,12 +3,13 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { TutorSidebar } from "@/components/dashboard/TutorSidebar";
+import { useSidebar } from "@/components/dashboard/DashboardSidebar";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { Loader2 } from "lucide-react";
 
 export default function TutorLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebar = useSidebar();
   const [user, setUser] = useState<{ nama: string; role: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -69,18 +70,18 @@ export default function TutorLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      <TutorSidebar open={sidebarOpen} setOpen={setSidebarOpen} />
+    <div className="min-h-screen flex bg-slate-50 overflow-x-clip">
+      <TutorSidebar sidebar={sidebar} />
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader
           title="Portal Tutor AHE"
+          mobileTitle="Portal Tutor"
           subtitle="Pencatatan sesi belajar, absensi harian & perkembangan siswa"
           userName={user?.nama || "Tutor AHE"}
           userRole="tutor"
-          showSidebarToggle={true}
-          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          sidebar={sidebar}
         />
-        <main className="flex-1 p-4 md:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        <main className="min-w-0 flex-1 p-3 sm:p-5 lg:p-8 max-w-7xl mx-auto w-full">
           {children}
         </main>
       </div>

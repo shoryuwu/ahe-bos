@@ -15,7 +15,7 @@ export function Footer() {
   return (
     <footer className="bg-[var(--ahe-purple-dark)] text-white mt-0">
       <div className="container-custom py-16">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-10 wrap-anywhere">
           {/* Brand */}
           <div className="lg:col-span-1">
             <div className="flex items-center gap-2.5 mb-4">
@@ -110,8 +110,8 @@ export function Footer() {
           <p className="text-white/50 text-sm text-center md:text-left">
             © {new Date().getFullYear()} {SITE_NAME}. Semua hak dilindungi.
           </p>
-          <p className="text-white/50 text-sm flex items-center gap-1">
-            Dibuat dengan <Heart className="w-3.5 h-3.5 text-[var(--ahe-orange)]" /> untuk masa depan anak bangsa
+          <p className="text-white/50 text-sm text-center sm:flex sm:items-center sm:gap-1">
+            Dibuat dengan <Heart className="inline-block w-3.5 h-3.5 text-[var(--ahe-orange)]" /> untuk masa depan anak bangsa
           </p>
         </div>
       </div>

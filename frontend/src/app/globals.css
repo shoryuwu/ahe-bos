@@ -188,12 +188,12 @@
   html {
     @apply scroll-smooth;
     font-family: var(--font-poppins), sans-serif;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-poppins), sans-serif;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 }
 
@@ -208,30 +208,13 @@
       oklch(0.50 0.27 330) 100%
     );
   }
-  .gradient-warm {
-    background: linear-gradient(135deg, var(--ahe-orange) 0%, oklch(0.72 0.22 30) 100%);
-  }
-  .gradient-purple {
-    background: linear-gradient(135deg, var(--ahe-purple) 0%, var(--ahe-magenta) 100%);
-  }
   .glass {
     background: oklch(1 0 0 / 10%);
     backdrop-filter: blur(12px);
     border: 1px solid oklch(1 0 0 / 20%);
   }
-  .glass-dark {
-    background: oklch(0 0 0 / 20%);
-    backdrop-filter: blur(12px);
-    border: 1px solid oklch(1 0 0 / 10%);
-  }
   .text-gradient {
     background: linear-gradient(135deg, var(--ahe-purple), var(--ahe-magenta));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-  .text-gradient-warm {
-    background: linear-gradient(135deg, var(--ahe-orange), oklch(0.72 0.22 30));
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -245,17 +228,16 @@
   .card-hover {
     @apply transition-all duration-300 hover:shadow-xl hover:-translate-y-1;
   }
-  .animate-float {
-    animation: float 3s ease-in-out infinite;
-  }
-  .animate-pulse-slow {
-    animation: pulse 3s ease-in-out infinite;
-  }
 }
 
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-12px); }
+/* Keep form fields readable without triggering automatic zoom on phones. */
+@media (max-width: 40rem) {
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]),
+  select, textarea {
+    font-size: 1rem;
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 
 /* Custom scrollbar */

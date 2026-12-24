@@ -248,7 +248,7 @@ export default function DaftarPage() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-2 py-2 sm:h-18 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <Link href="/" className="flex items-center gap-3 group">
             <div className="w-10 h-10 rounded-xl bg-purple-600 flex items-center justify-center text-white shadow-xs group-hover:scale-105 transition-transform">
               <BookOpen className="w-5 h-5" />
@@ -264,11 +264,11 @@ export default function DaftarPage() {
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <div className="inline-flex bg-slate-100 p-1 rounded-xl">
+            <div className="grid w-full grid-cols-2 rounded-xl bg-slate-100 p-1 sm:w-auto">
               <button
                 type="button"
                 onClick={() => setActiveTab("daftar")}
-                className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-10 whitespace-nowrap px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   activeTab === "daftar"
                     ? "bg-white text-purple-700 shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -279,7 +279,7 @@ export default function DaftarPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("cek")}
-                className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-10 whitespace-nowrap px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   activeTab === "cek"
                     ? "bg-white text-purple-700 shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"
@@ -301,10 +301,10 @@ export default function DaftarPage() {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
+      <main className="flex-1 py-5 sm:py-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-6xl mx-auto">
           {/* Header Title Banner */}
-          <div className="mb-8 sm:mb-10 text-center md:text-left md:flex md:items-end md:justify-between pb-6 border-b border-slate-200">
+          <div className="mb-4 sm:mb-10 text-center md:text-left md:flex md:items-end md:justify-between pb-4 border-b border-slate-200">
             <div>
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight">
                 {activeTab === "daftar"
@@ -441,16 +441,16 @@ export default function DaftarPage() {
                 </div>
               ) : (
                 /* Split Layout: Sidebar Steps on Left + Form on Right */
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-8 items-start">
                   {/* Left Column: Vertical Step Navigation & Highlights */}
-                  <div className="lg:col-span-4 lg:sticky lg:top-24 space-y-6">
+                  <div className="contents lg:block lg:col-span-4 lg:sticky lg:top-24 lg:space-y-6">
                     {/* Vertical Step Progress Card */}
-                    <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs p-6">
-                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-4">
+                    <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs p-4 lg:p-6">
+                      <span className="text-xs font-bold text-slate-500 uppercase tracking-wider hidden lg:block mb-4">
                         Tahapan Pendaftaran
                       </span>
 
-                      <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2 lg:block lg:space-y-4">
                         {steps.map((s) => {
                           const isDone = step > s.num;
                           const isCurrent = step === s.num;
@@ -458,9 +458,10 @@ export default function DaftarPage() {
                           return (
                             <div
                               key={s.num}
-                              className={`flex items-start gap-3.5 p-3 rounded-2xl transition-all ${
+                              aria-current={isCurrent ? "step" : undefined}
+                              className={`flex items-center gap-2 lg:items-start lg:gap-3.5 lg:p-3 rounded-2xl transition-all ${
                                 isCurrent
-                                  ? "bg-purple-50/80 border border-purple-200/70"
+                                  ? "lg:bg-purple-50/80 lg:border lg:border-purple-200/70"
                                   : isDone
                                   ? "bg-slate-50/60"
                                   : "opacity-60"
@@ -481,7 +482,7 @@ export default function DaftarPage() {
                                   s.num
                                 )}
                               </div>
-                              <div>
+                              <div className={isCurrent ? "" : "max-lg:sr-only"}>
                                 <span
                                   className={`text-xs sm:text-sm font-bold block ${
                                     isCurrent || isDone ? "text-slate-900" : "text-slate-500"
@@ -489,7 +490,7 @@ export default function DaftarPage() {
                                 >
                                   {s.title}
                                 </span>
-                                <span className="text-[11px] text-slate-400 block mt-0.5">
+                                <span className="text-[11px] text-slate-500 hidden lg:block mt-0.5">
                                   {s.desc}
                                 </span>
                               </div>
@@ -498,7 +499,7 @@ export default function DaftarPage() {
                         })}
                       </div>
 
-                      <div className="mt-6 pt-5 border-t border-slate-100">
+                      <div className="mt-3 lg:mt-6 lg:pt-5 lg:border-t border-slate-100">
                         <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
                           <span>Kemajuan Pengisian:</span>
                           <span className="font-bold text-purple-700">
@@ -519,7 +520,7 @@ export default function DaftarPage() {
                     </div>
 
                     {/* Highlights Card */}
-                    <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs p-6 space-y-3.5">
+                    <div className="order-3 bg-white rounded-3xl border border-slate-200/90 shadow-2xs p-5 space-y-3.5">
                       <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-2">
                         Standar Kualitas AHE
                       </span>
@@ -539,7 +540,7 @@ export default function DaftarPage() {
                     </div>
 
                     {/* WhatsApp Help Card */}
-                    <div className="rounded-3xl border border-emerald-200 bg-emerald-50/50 p-5 flex items-start gap-3">
+                    <div className="order-2 rounded-3xl border border-emerald-200 bg-emerald-50/50 p-5 flex items-start gap-3">
                       <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                         <HelpCircle className="w-4 h-4" />
                       </div>
@@ -564,8 +565,8 @@ export default function DaftarPage() {
                   </div>
 
                   {/* Right Column: Multi-Step Form Card */}
-                  <div className="lg:col-span-8">
-                    <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-8">
+                  <div className="min-w-0 lg:col-span-8">
+                    <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-8">
                       {error && (
                         <div className="mb-6 p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-3 text-rose-800 text-xs sm:text-sm">
                           <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-rose-600" />

@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   Bell,
-  Menu,
   LogOut,
   CheckCircle2,
   Info,
@@ -15,31 +14,30 @@ import {
   GraduationCap,
   Users,
   Sparkles,
-  Award,
-  Clock,
 } from "lucide-react";
+import { SidebarToggle, type SidebarState } from "./DashboardSidebar";
 import { Button } from "@/components/ui/button";
 
 interface DashboardHeaderProps {
   title: string;
+  mobileTitle?: string;
   subtitle?: string;
   userName?: string;
   userRole?: string;
   avatarInitials?: string;
   avatarUrl?: string;
-  onToggleSidebar?: () => void;
-  showSidebarToggle?: boolean;
+  sidebar?: SidebarState;
 }
 
 export function DashboardHeader({
   title,
+  mobileTitle = title,
   subtitle,
   userName = "Pengguna",
   userRole = "Member",
   avatarInitials = "U",
   avatarUrl,
-  onToggleSidebar,
-  showSidebarToggle = false,
+  sidebar,
 }: DashboardHeaderProps) {
   const router = useRouter();
   const [showNotifModal, setShowNotifModal] = useState(false);
@@ -158,32 +156,23 @@ export function DashboardHeader({
       : userRole;
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-border bg-card px-4 md:px-6 shadow-sm">
-      <div className="flex items-center gap-3">
-        {showSidebarToggle && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToggleSidebar}
-            className="md:hidden text-foreground"
-            aria-label="Toggle Sidebar"
-          >
-            <Menu className="w-5 h-5" />
-          </Button>
-        )}
-        <div>
-          <h1 className="text-base md:text-lg font-bold text-foreground leading-tight">
-            {title}
+    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between gap-1 border-b border-border bg-card px-1.5 sm:px-4 md:px-6 shadow-sm">
+      <div className="flex items-center gap-1 sm:gap-3 min-w-0 flex-1">
+        {sidebar && <SidebarToggle sidebar={sidebar} />}
+        <div className="min-w-0">
+          <h1 className="text-xs sm:text-base md:text-lg font-bold text-foreground leading-tight">
+            <span className="sm:hidden">{mobileTitle}</span>
+            <span className="hidden truncate sm:block">{title}</span>
           </h1>
           {subtitle && (
-            <p className="text-xs text-muted-foreground hidden sm:block mt-0.5">
+            <p className="text-xs text-muted-foreground hidden sm:block mt-0.5 truncate">
               {subtitle}
             </p>
           )}
         </div>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-0 sm:gap-2 shrink-0 max-sm:[&_button]:min-h-11 max-sm:[&>button]:min-w-11">
         {/* Tombol Panduan Penggunaan Sistem */}
         <Button
           variant="outline"
@@ -215,7 +204,7 @@ export function DashboardHeader({
               setShowNotifModal(nextState);
               if (nextState) fetchNotifikasi();
             }}
-            className="relative text-muted-foreground hover:text-foreground cursor-pointer"
+            className="relative max-sm:min-w-11 text-muted-foreground hover:text-foreground cursor-pointer"
             aria-label="Notifikasi"
           >
             <Bell className="w-5 h-5" />
@@ -229,7 +218,7 @@ export function DashboardHeader({
           </Button>
 
           {showNotifModal && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50 animate-in fade-in zoom-in-95">
+            <div className="fixed left-3 right-3 top-[68px] max-h-[calc(100dvh-5rem)] overflow-y-auto lg:absolute lg:left-auto lg:right-0 lg:top-auto lg:mt-2 lg:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50 animate-in fade-in zoom-in-95">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
                   Pemberitahuan Sistem
@@ -311,15 +300,15 @@ export function DashboardHeader({
         </div>
 
         {/* User profile & Logout */}
-        <div className="flex items-center gap-3 pl-2 border-l border-border">
-          <div className="flex flex-col items-end hidden sm:flex">
-            <span className="text-xs md:text-sm font-semibold text-foreground">
+        <div className="flex items-center sm:gap-2 sm:pl-2 sm:border-l border-border max-sm:[&>button]:min-w-11">
+          <div className="hidden max-w-36 flex-col items-end lg:flex">
+            <span className="max-w-full truncate text-sm font-semibold text-foreground">
               {userName}
             </span>
             <span className="text-[11px] text-muted-foreground">{roleLabel}</span>
           </div>
 
-          <div className="relative w-9 h-9 rounded-full overflow-hidden border border-border flex items-center justify-center text-white font-bold text-xs shadow-sm bg-purple-600">
+          <div className="relative w-9 h-9 rounded-full overflow-hidden border border-border hidden sm:flex items-center justify-center text-white font-bold text-xs shadow-sm bg-purple-600">
             {avatarUrl ? (
               <Image
                 src={avatarUrl}

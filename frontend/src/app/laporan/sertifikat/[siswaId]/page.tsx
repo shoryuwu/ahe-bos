@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
-import { Printer, ArrowLeft, Award, Sparkles, Loader2 } from "lucide-react";
+import { Printer, ArrowLeft, Award, Loader2 } from "lucide-react";
 
 export default function SertifikatPrintPage() {
   const params = useParams();
@@ -70,12 +70,12 @@ export default function SertifikatPrintPage() {
       </div>
 
       {/* Certificate Frame (Landscape orientation) */}
-      <div className="max-w-4xl mx-auto bg-white p-8 sm:p-14 rounded-3xl shadow-lg border-8 border-double border-amber-300 relative overflow-hidden print:border-8 print:shadow-none print:rounded-none">
+      <div className="max-w-4xl mx-auto bg-white p-5 sm:p-10 md:p-14 rounded-3xl shadow-lg border-8 border-double border-amber-300 relative overflow-hidden print:border-8 print:shadow-none print:rounded-none print:p-10">
         {/* Decorative corner patterns */}
-        <div className="absolute top-2 left-2 w-12 h-12 border-t-2 border-l-2 border-amber-500" />
-        <div className="absolute top-2 right-2 w-12 h-12 border-t-2 border-r-2 border-amber-500" />
-        <div className="absolute bottom-2 left-2 w-12 h-12 border-b-2 border-l-2 border-amber-500" />
-        <div className="absolute bottom-2 right-2 w-12 h-12 border-b-2 border-r-2 border-amber-500" />
+        <div className="absolute top-2 left-2 w-8 h-8 sm:w-12 sm:h-12 border-t-2 border-l-2 border-amber-500" />
+        <div className="absolute top-2 right-2 w-8 h-8 sm:w-12 sm:h-12 border-t-2 border-r-2 border-amber-500" />
+        <div className="absolute bottom-2 left-2 w-8 h-8 sm:w-12 sm:h-12 border-b-2 border-l-2 border-amber-500" />
+        <div className="absolute bottom-2 right-2 w-8 h-8 sm:w-12 sm:h-12 border-b-2 border-r-2 border-amber-500" />
 
         <div className="text-center space-y-4">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-amber-100 text-amber-600 mx-auto shadow-inner">
@@ -86,10 +86,10 @@ export default function SertifikatPrintPage() {
             <h4 className="text-xs uppercase tracking-widest font-extrabold text-amber-700 mb-1">
               BIMBINGAN BELAJAR ANAK HEBAT (AHE) KARANG JOANG
             </h4>
-            <h1 className="text-3xl sm:text-4xl font-serif font-black text-slate-900 tracking-wide uppercase">
+            <h1 className="text-2xl sm:text-4xl font-serif font-black text-slate-900 tracking-wide uppercase">
               SERTIFIKAT KELULUSAN
             </h1>
-            <p className="text-xs font-medium text-slate-500 mt-0.5">
+            <p className="text-xs font-medium text-slate-500 mt-0.5 break-all">
               Nomor: AHE-KJ/SERT/{new Date().getFullYear()}/{data.id.substring(4)}
             </p>
           </div>
@@ -100,7 +100,7 @@ export default function SertifikatPrintPage() {
 
           {/* Student Name */}
           <div className="py-2">
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-purple-900 tracking-tight underline decoration-amber-400 decoration-4 underline-offset-8">
+            <h2 className="text-2xl sm:text-4xl font-extrabold text-purple-900 tracking-tight underline decoration-amber-400 decoration-4 underline-offset-8 wrap-break-word">
               {data.nama}
             </h2>
             <p className="text-xs text-slate-500 mt-3 font-mono">
@@ -123,7 +123,7 @@ export default function SertifikatPrintPage() {
           </p>
 
           {/* Signatures */}
-          <div className="pt-10 grid grid-cols-2 gap-8 text-xs text-center max-w-lg mx-auto">
+          <div className="pt-8 sm:pt-10 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 sm:gap-8 text-xs text-center max-w-lg mx-auto">
             <div>
               <p className="text-slate-500 mb-14">
                 Balikpapan, {new Date().toLocaleDateString("id-ID", { dateStyle: "long" })}
