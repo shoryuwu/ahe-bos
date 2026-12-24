@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import Image, { type StaticImageData } from "next/image";
+import Image from "next/image";
 import { motion } from "framer-motion";
 import {
   ChevronRight,
@@ -22,7 +22,7 @@ const statIcons: Record<string, React.ReactNode> = {
   "👩‍🏫": <GraduationCap className="w-5 h-5 text-white" />,
 };
 
-export function HeroSection({ publicImage }: { publicImage?: StaticImageData } = {}) {
+export function HeroSection() {
   return (
     <section className="relative min-h-screen flex items-center overflow-hidden gradient-hero">
       {/* Background decorations */}
@@ -88,38 +88,29 @@ export function HeroSection({ publicImage }: { publicImage?: StaticImageData } =
 
             {/* CTA Buttons */}
             <div className="flex flex-col sm:flex-row gap-3">
-              {publicImage ? (
-                <>
-                  <a href="#program" className="rounded-xl bg-orange-500 px-6 py-3 text-center text-sm font-bold text-white">Lihat Program</a>
-                  <a href="#metode" className="rounded-xl border border-white/50 px-6 py-3 text-center text-sm font-bold text-white">Metode Belajar</a>
-                </>
-              ) : (
-                <>
-                  <Link href="/daftar">
-                    <Button
-                      size="lg"
-                      className="bg-[var(--ahe-orange)] hover:bg-[var(--ahe-orange)]/90 text-white shadow-xl hover:shadow-2xl transition-all group gap-2 w-full sm:w-auto"
-                    >
-                      Daftarkan Anak Online (PPDB)
-                      <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                    </Button>
-                  </Link>
-                  <a
-                    href={`https://wa.me/6281234567890?text=Halo%20AHE%20Karang%20Joang%2C%20saya%20ingin%20konsultasi%20bimbingan%20membaca!`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      className="border-white/40 text-white bg-white/10 hover:bg-white/20 gap-2 w-full sm:w-auto"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      Konsultasi Gratis
-                    </Button>
-                  </a>
-                </>
-              )}
+              <Link href="/daftar">
+                <Button
+                  size="lg"
+                  className="bg-[var(--ahe-orange)] hover:bg-[var(--ahe-orange)]/90 text-white shadow-xl hover:shadow-2xl transition-all group gap-2 w-full sm:w-auto"
+                >
+                  Daftarkan Anak Online (PPDB)
+                  <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                </Button>
+              </Link>
+              <a
+                href={`https://wa.me/6281234567890?text=Halo%20AHE%20Karang%20Joang%2C%20saya%20ingin%20konsultasi%20bimbingan%20membaca!`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="border-white/40 text-white bg-white/10 hover:bg-white/20 gap-2 w-full sm:w-auto"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Konsultasi Gratis
+                </Button>
+              </a>
             </div>
 
             {/* Trust badges */}
@@ -171,7 +162,7 @@ export function HeroSection({ publicImage }: { publicImage?: StaticImageData } =
                   <div className="absolute inset-4 rounded-full bg-gradient-to-tr from-[var(--ahe-purple)]/40 to-[var(--ahe-orange)]/40 blur-2xl opacity-75" />
                   
                   <Image
-                    src={publicImage ?? "/child.webp"}
+                    src="/child.webp"
                     alt="Anak Hebat Indonesia Logo"
                     fill
                     sizes="384px"

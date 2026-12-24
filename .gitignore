@@ -42,5 +42,3 @@ backend/storage/*.key
 backend/storage/framework/cache/*
 backend/storage/framework/sessions/*
 backend/storage/framework/views/*
-
-frontend/github-pages/out/
