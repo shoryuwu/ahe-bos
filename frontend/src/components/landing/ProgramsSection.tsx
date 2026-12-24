@@ -20,7 +20,7 @@ const getProgramIcon = (emoji: string, colorClass: string) => {
   }
 };
 
-export function ProgramsSection() {
+export function ProgramsSection({ informational = false }: { informational?: boolean } = {}) {
   return (
     <section id="program" className="section-padding bg-muted/30">
       <div className="container-custom">
@@ -85,7 +85,7 @@ export function ProgramsSection() {
                     `w-full group-hover:${program.bgColor} ${program.color} transition-colors gap-1`
                   )}
                 >
-                  Daftar Program Ini
+                  {informational ? "Informasi Pendaftaran" : "Daftar Program Ini"}
                   <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                 </a>
               </div>
@@ -93,30 +93,31 @@ export function ProgramsSection() {
           ))}
         </div>
 
-        {/* CTA Banner */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          className="mt-16 md:mt-24 rounded-3xl gradient-hero p-8 md:p-12 text-center relative overflow-hidden"
-        >
-          <div className="absolute inset-0 opacity-10" style={{ backgroundImage: `radial-gradient(circle at 1px 1px, white 1px, transparent 0)`, backgroundSize: "30px 30px" }} />
-          <div className="relative z-10">
-            <p className="text-white/80 text-sm font-medium mb-2">🎁 Promo Terbatas</p>
-            <h3 className="text-white text-2xl md:text-3xl font-bold mb-3">
-              Kelas Trial GRATIS untuk Pendaftar Baru!
-            </h3>
-            <p className="text-white/70 mb-6 max-w-lg mx-auto">
-              Coba 1 sesi belajar bersama AHE tanpa biaya apapun. Lihat sendiri betapa menyenangkannya belajar membaca bersama kami.
-            </p>
-            <a href={`https://wa.me/6281234567890?text=Halo%20AHE%2C%20saya%20ingin%20daftar%20kelas%20trial%20gratis!`} target="_blank" rel="noopener noreferrer">
-              <Button size="lg" className="bg-[var(--ahe-orange)] hover:bg-[var(--ahe-orange)]/90 text-white shadow-xl gap-2">
-                Daftar Trial Gratis
-                <ArrowRight className="w-4 h-4" />
-              </Button>
-            </a>
-          </div>
-        </motion.div>
+        {!informational && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="mt-16 md:mt-24 rounded-3xl gradient-hero p-8 md:p-12 text-center relative overflow-hidden"
+          >
+            <div className="absolute inset-0 opacity-10" style={{ backgroundImage: `radial-gradient(circle at 1px 1px, white 1px, transparent 0)`, backgroundSize: "30px 30px" }} />
+            <div className="relative z-10">
+              <p className="text-white/80 text-sm font-medium mb-2">🎁 Promo Terbatas</p>
+              <h3 className="text-white text-2xl md:text-3xl font-bold mb-3">
+                Kelas Trial GRATIS untuk Pendaftar Baru!
+              </h3>
+              <p className="text-white/70 mb-6 max-w-lg mx-auto">
+                Coba 1 sesi belajar bersama AHE tanpa biaya apapun. Lihat sendiri betapa menyenangkannya belajar membaca bersama kami.
+              </p>
+              <a href={`https://wa.me/6281234567890?text=Halo%20AHE%2C%20saya%20ingin%20daftar%20kelas%20trial%20gratis!`} target="_blank" rel="noopener noreferrer">
+                <Button size="lg" className="bg-[var(--ahe-orange)] hover:bg-[var(--ahe-orange)]/90 text-white shadow-xl gap-2">
+                  Daftar Trial Gratis
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+              </a>
+            </div>
+          </motion.div>
+        )}
       </div>
     </section>
   );
